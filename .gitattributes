@@ -1,0 +1,2 @@
+# LF everywhere: the workbench schema and example are compiled in with include_str!.
+* text=auto eol=lf

@@ -1,7 +1,7 @@
 [package]
 name = "fnirsi-psu"
 description = "Device API for FNIRSI IPS3608 / DPS-150 programmable power supplies"
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -10,6 +10,11 @@ repository.workspace = true
 readme = "README.md"
 keywords = ["fnirsi", "ips3608", "dps150", "power-supply", "serial"]
 categories = ["hardware-support"]
+
+# Renders the mermaid diagrams of the module docs on docs.rs.
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--html-in-header", "docs/mermaid.html"]
 
 [features]
 default = ["serial"]
@@ -27,3 +32,6 @@ workspace = true
 [[test]]
 name = "it"
 path = "tests/it/main.rs"
+
+[dev-dependencies]
+proptest = "1.12.0"

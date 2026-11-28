@@ -1,0 +1,15 @@
+version = 1
+
+# Default: everything under the project license expression.
+[[annotations]]
+path = "**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Markus Mayer"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# The example workbench file is public domain, so it can be copied into any setup.
+[[annotations]]
+path = "fnirsi/examples/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Markus Mayer"
+SPDX-License-Identifier = "CC0-1.0"

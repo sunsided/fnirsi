@@ -165,10 +165,15 @@ mod tests {
         payload
     }
 
-    /// Every field lands at its documented offset.
+    /// Parses [`sample`].
+    fn parsed() -> Snapshot {
+        Snapshot::parse(&sample()).expect("payload is long enough")
+    }
+
+    /// Setpoints, measurements and temperature land at their documented offsets.
     #[test]
-    fn parses_fields_at_documented_offsets() {
-        let snapshot = Snapshot::parse(&sample()).expect("payload is long enough");
+    fn parses_operating_values() {
+        let snapshot = parsed();
 
         assert_eq!(snapshot.input_voltage, 20.0);
         assert_eq!(snapshot.set_voltage, 3.3);
@@ -177,28 +182,49 @@ mod tests {
         assert_eq!(snapshot.measurements.current, 0.04);
         assert_eq!(snapshot.measurements.power, 0.13);
         assert_eq!(snapshot.temperature, 31.5);
+        assert_eq!(snapshot.capacity_ah, 0.5);
+        assert_eq!(snapshot.energy_wh, 1.5);
+    }
+
+    /// The first and the last preset land at their documented offsets.
+    #[test]
+    fn parses_presets() {
+        let snapshot = parsed();
+
         assert_eq!(snapshot.presets[0].voltage, 5.0);
         assert_eq!(snapshot.presets[0].current, 1.0);
         assert_eq!(snapshot.presets[5].voltage, 24.0);
         assert_eq!(snapshot.presets[5].current, 2.0);
+    }
+
+    /// Protection thresholds and their bounds land at their documented offsets.
+    #[test]
+    fn parses_protection() {
+        let snapshot = parsed();
+
         assert_eq!(snapshot.protection.over_voltage, 36.1);
         assert_eq!(snapshot.protection.over_current, 8.2);
         assert_eq!(snapshot.protection.over_power, 295.0);
         assert_eq!(snapshot.protection.over_temperature, 99.0);
         assert_eq!(snapshot.protection.under_voltage, 9.0);
+        assert_eq!(snapshot.protection_max.over_voltage, 37.0);
+        assert_eq!(snapshot.protection_max.under_voltage, 48.0);
+    }
+
+    /// The byte-sized fields and the device limits land at their documented offsets.
+    #[test]
+    fn parses_flags_and_limits() {
+        let snapshot = parsed();
+
         assert_eq!(snapshot.brightness, 10);
         assert_eq!(snapshot.volume, 3);
         assert_eq!(snapshot.metering, 1);
-        assert_eq!(snapshot.capacity_ah, 0.5);
-        assert_eq!(snapshot.energy_wh, 1.5);
         assert!(snapshot.output);
         assert_eq!(snapshot.protection_state, ProtectionState::OverCurrent);
         assert_eq!(snapshot.mode, Mode::ConstantVoltage);
         assert_eq!(snapshot.address, 1);
         assert_eq!(snapshot.max_voltage, 36.0);
         assert_eq!(snapshot.max_current, 8.2);
-        assert_eq!(snapshot.protection_max.over_voltage, 37.0);
-        assert_eq!(snapshot.protection_max.under_voltage, 48.0);
     }
 
     /// One missing byte is an error, extra bytes are not.

@@ -1,18 +1,42 @@
 # fnirsi
 
+[![crates.io](https://img.shields.io/crates/v/fnirsi.svg)](https://crates.io/crates/fnirsi)
+[![CI](https://github.com/sunsided/fnirsi/actions/workflows/ci.yml/badge.svg)](https://github.com/sunsided/fnirsi/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/sunsided/fnirsi/graph/badge.svg)](https://codecov.io/gh/sunsided/fnirsi)
+[![MSRV](https://img.shields.io/crates/msrv/fnirsi)](https://crates.io/crates/fnirsi)
+[![License](https://img.shields.io/crates/l/fnirsi)](https://github.com/sunsided/fnirsi#license)
+[![unsafe forbidden](https://img.shields.io/badge/unsafe-forbidden-success.svg)](https://github.com/rust-secure-code/safety-dance/)
+
 Rust control software for FNIRSI programmable bench power supplies that speak the
 IPS3608 / DPS-150 serial protocol over USB.
 
 Unofficial: not affiliated with or endorsed by FNIRSI. See [Disclaimer](#disclaimer).
 
-| Package | What it is |
-|---|---|
-| [`fnirsi-protocol`](https://github.com/sunsided/fnirsi/tree/main/crates/fnirsi-protocol) | `no_std`, allocation-free wire format: frames, streaming decoder, registers, snapshot layout |
-| [`fnirsi-psu`](https://github.com/sunsided/fnirsi/tree/main/crates/fnirsi-psu) | Device API: serial transport, detection, checked writes with read-back, simulator |
-| [`fnirsi`](https://github.com/sunsided/fnirsi/tree/main/fnirsi) | One binary with a command line, a terminal UI and an MCP server |
+| Package | Version | What it is |
+|---|---|---|
+| [`fnirsi-protocol`](https://github.com/sunsided/fnirsi/tree/main/crates/fnirsi-protocol) | [![crates.io](https://img.shields.io/crates/v/fnirsi-protocol.svg)](https://crates.io/crates/fnirsi-protocol) | `no_std`, allocation-free wire format: frames, streaming decoder, registers, snapshot layout |
+| [`fnirsi-psu`](https://github.com/sunsided/fnirsi/tree/main/crates/fnirsi-psu) | [![crates.io](https://img.shields.io/crates/v/fnirsi-psu.svg)](https://crates.io/crates/fnirsi-psu) | Device API: serial transport, detection, checked writes with read-back, simulator |
+| [`fnirsi`](https://github.com/sunsided/fnirsi/tree/main/fnirsi) | [![crates.io](https://img.shields.io/crates/v/fnirsi.svg)](https://crates.io/crates/fnirsi) | One binary with a command line, a terminal UI and an MCP server |
 
 FNIRSI devices of other families (for example the FNB USB testers) use different
 protocols and are not covered.
+
+<!-- START doctoc generated TOC please keep comment here to allow auto update -->
+<!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
+
+- [Support status](#support-status)
+- [Usage](#usage)
+  - [Selecting devices](#selecting-devices)
+  - [Workbench file](#workbench-file)
+  - [Terminal UI](#terminal-ui)
+  - [Linux: access to the serial port](#linux-access-to-the-serial-port)
+- [Safety](#safety)
+  - [MCP](#mcp)
+- [Development](#development)
+- [Disclaimer](#disclaimer)
+- [License](#license)
+
+<!-- END doctoc -->
 
 ## Support status
 
@@ -227,3 +251,12 @@ you set; do not rely on it as the only protection of a circuit, a battery or a p
 
 Licensed under either of [Apache License, Version 2.0](https://github.com/sunsided/fnirsi/blob/main/LICENSE-APACHE) or
 [MIT license](https://github.com/sunsided/fnirsi/blob/main/LICENSE-MIT) at your option.
+
+The example workbench file
+[`fnirsi/examples/workbench.nova`](https://github.com/sunsided/fnirsi/blob/main/fnirsi/examples/workbench.nova)
+is released under [CC0-1.0](https://github.com/sunsided/fnirsi/blob/main/LICENSES/CC0-1.0.txt):
+copy it into your own setup without attribution.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for
+inclusion in this work by you, as defined in the Apache-2.0 license, shall be dual licensed
+as above, without any additional terms or conditions.

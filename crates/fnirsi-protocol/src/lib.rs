@@ -41,6 +41,7 @@
 //! # Ok::<(), fnirsi_protocol::EncodeError>(())
 //! ```
 #![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
 
 pub mod decoder;
 pub mod encode;
