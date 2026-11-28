@@ -67,3 +67,8 @@ pub use psu::{Config, Psu};
 pub use session::Timing;
 pub use state::{DeviceInfo, Event};
 pub use transport::{Transport, TransportError};
+
+/// Compiles the examples of the crate's README as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExamples;

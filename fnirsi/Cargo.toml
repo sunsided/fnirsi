@@ -7,6 +7,8 @@ edition.workspace = true
 rust-version = "1.95"
 license.workspace = true
 authors.workspace = true
+repository.workspace = true
+readme = "../README.md"
 keywords = ["fnirsi", "ips3608", "dps150", "power-supply", "cli"]
 categories = ["command-line-utilities", "hardware-support"]
 

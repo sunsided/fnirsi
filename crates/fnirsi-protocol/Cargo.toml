@@ -6,6 +6,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
+repository.workspace = true
+readme = "README.md"
 keywords = ["fnirsi", "ips3608", "dps150", "power-supply", "no-std"]
 categories = ["no-std", "embedded", "parser-implementations"]
 

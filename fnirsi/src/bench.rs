@@ -137,7 +137,7 @@ mod tests {
     /// The example file shipped with the repository is valid.
     #[test]
     fn example_file_is_valid() {
-        let bench = Bench::parse(include_str!("../../examples/workbench.nova")).expect("valid");
+        let bench = Bench::parse(include_str!("../examples/workbench.nova")).expect("valid");
 
         assert_eq!(bench.devices.len(), 2);
         assert_eq!(bench.devices[0].name, "logic");
@@ -216,7 +216,7 @@ mod tests {
     /// Lookup by name finds the entry or lists the known names.
     #[test]
     fn looks_up_entries_by_name() {
-        let bench = Bench::parse(include_str!("../../examples/workbench.nova")).expect("valid");
+        let bench = Bench::parse(include_str!("../examples/workbench.nova")).expect("valid");
 
         assert_eq!(bench.entry("motor").expect("exists").serial, "0A1B2C3D4E5F");
         assert!(

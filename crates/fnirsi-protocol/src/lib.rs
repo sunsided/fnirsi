@@ -55,3 +55,8 @@ pub use frame::{Command, Direction, Frame, MAX_FRAME, MAX_PAYLOAD};
 pub use register::{Register, UnknownRegister};
 pub use snapshot::Snapshot;
 pub use value::{Measurements, Mode, PayloadError, Preset, ProtectionLimits, ProtectionState};
+
+/// Compiles the examples of the crate's README as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExamples;

@@ -7,9 +7,9 @@ Unofficial: not affiliated with or endorsed by FNIRSI. See [Disclaimer](#disclai
 
 | Package | What it is |
 |---|---|
-| [`fnirsi-protocol`](crates/fnirsi-protocol) | `no_std`, allocation-free wire format: frames, streaming decoder, registers, snapshot layout |
-| [`fnirsi-psu`](crates/fnirsi-psu) | Device API: serial transport, detection, checked writes with read-back, simulator |
-| [`fnirsi`](fnirsi) | One binary with a command line, a terminal UI and an MCP server |
+| [`fnirsi-protocol`](https://github.com/sunsided/fnirsi/tree/main/crates/fnirsi-protocol) | `no_std`, allocation-free wire format: frames, streaming decoder, registers, snapshot layout |
+| [`fnirsi-psu`](https://github.com/sunsided/fnirsi/tree/main/crates/fnirsi-psu) | Device API: serial transport, detection, checked writes with read-back, simulator |
+| [`fnirsi`](https://github.com/sunsided/fnirsi/tree/main/fnirsi) | One binary with a command line, a terminal UI and an MCP server |
 
 FNIRSI devices of other families (for example the FNB USB testers) use different
 protocols and are not covered.
@@ -87,8 +87,8 @@ two units.
 
 A workbench file names the supplies of a bench in [NOVA](https://crates.io/crates/novafile)
 text and pins each to a serial number. It is checked against
-[`fnirsi/schema/workbench.novs`](fnirsi/schema/workbench.novs), which is built into the
-binary. See [`examples/workbench.nova`](examples/workbench.nova).
+[`fnirsi/schema/workbench.novs`](https://github.com/sunsided/fnirsi/blob/main/fnirsi/schema/workbench.novs), which is built into the
+binary. See [`fnirsi/examples/workbench.nova`](https://github.com/sunsided/fnirsi/blob/main/fnirsi/examples/workbench.nova).
 
 ```text
 @schema fnirsi-workbench@1.0.0
@@ -225,5 +225,5 @@ you set; do not rely on it as the only protection of a circuit, a battery or a p
 
 ## License
 
-Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
-[MIT license](LICENSE-MIT) at your option.
+Licensed under either of [Apache License, Version 2.0](https://github.com/sunsided/fnirsi/blob/main/LICENSE-APACHE) or
+[MIT license](https://github.com/sunsided/fnirsi/blob/main/LICENSE-MIT) at your option.

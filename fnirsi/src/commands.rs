@@ -341,7 +341,7 @@ mod tests {
         assert!(bench_apply(&targets(&bare), limits, true).is_ok());
         assert!(
             bench_apply(
-                &targets(include_str!("../../examples/workbench.nova")),
+                &targets(include_str!("../examples/workbench.nova")),
                 limits,
                 true
             )
