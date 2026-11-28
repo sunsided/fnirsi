@@ -63,8 +63,8 @@ Observed on the IPS3608:
 - Single-register reads disagree with the snapshot: they return percentages, a live
   voltage ceiling near 46 V instead of 36 V, or a settings buffer in place of the
   protection thresholds. The device API therefore reads state from the snapshot only.
-- Each of the six datasets (M1 to M6) has its own protection thresholds. The snapshot shows
-  those of the active dataset, `fnirsi protect` changes only those, and which dataset is
+- Each of the six presets (M1 to M6) has its own protection thresholds. The snapshot shows
+  those of the active preset, `fnirsi protect` changes only those, and which preset is
   active is not reported.
 - The display style (light or dark) cannot be read or set over serial.
 - It ships with an over-power threshold of 295.2 W but reports an upper bound of 288 W.

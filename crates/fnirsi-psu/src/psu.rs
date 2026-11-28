@@ -250,11 +250,11 @@ impl<T: Transport> Psu<T> {
         )
     }
 
-    /// Sets the protection thresholds of the active dataset. Only thresholds that differ are
+    /// Sets the protection thresholds of the active preset. Only thresholds that differ are
     /// written.
     ///
-    /// The IPS3608 keeps protection thresholds per dataset (M1 to M6); a write changes the
-    /// one that is active and leaves the others alone. The others cannot be read.
+    /// The IPS3608 keeps protection thresholds per preset (M1 to M6); a write changes the
+    /// active one and leaves the others alone. The others cannot be read.
     ///
     /// # Errors
     ///
@@ -370,8 +370,9 @@ impl<T: Transport> Psu<T> {
     /// - [`Register::MaxVoltage`] returns a live value near 46 V, not the 36 V ceiling the
     ///   snapshot reports;
     /// - [`Register::OverVoltage`] to [`Register::OverTemperature`] return a settings buffer
-    ///   whose content depends on what the device did last, for example volume, brightness
-    ///   and language bytes instead of thresholds. It survives power cycles.
+    ///   instead of thresholds, for example volume, brightness and language bytes. It
+    ///   changes when system settings are edited or a preset is activated, and keeps its
+    ///   content across reconnects and power cycles (measured, issue #5).
     ///
     /// Never use a single read as an authoritative setting or safety limit; the snapshot is
     /// the reference. Details are in issue #5 of the repository.

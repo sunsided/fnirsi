@@ -90,7 +90,7 @@ registers! {
     /// Preset 6 current in amperes. `f32`.
     Preset6Current = 0xD0,
     /// Over-voltage protection threshold in volts. `f32`. Writes go to the active
-    /// dataset. On the IPS3608, single reads of this and the next three registers return
+    /// preset. On the IPS3608, single reads of this and the next three registers return
     /// a context-dependent settings buffer; read the thresholds from the snapshot.
     OverVoltage = 0xD1,
     /// Over-current protection threshold in amperes. `f32`.
