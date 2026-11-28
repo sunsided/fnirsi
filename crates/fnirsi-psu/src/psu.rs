@@ -9,6 +9,7 @@ use crate::capabilities::Capabilities;
 use crate::error::{Error, Parameter, ProtocolError};
 use crate::policy::{self, Action, ControlPolicy};
 use crate::session::{Incoming, Session, Timing};
+
 use crate::state::{self, DeviceInfo, Event};
 use crate::transport::Transport;
 
@@ -50,7 +51,7 @@ pub struct Psu<T: Transport> {
     info: DeviceInfo,
     /// Limits derived from the model and the latest snapshot.
     capabilities: Capabilities,
-    /// Operator limits, fixed for the lifetime of the connection.
+    /// Limits the next write is checked against.
     policy: ControlPolicy,
     /// Last known state, kept current by snapshots and pushed telemetry.
     snapshot: Snapshot,
@@ -98,6 +99,14 @@ impl<T: Transport> Psu<T> {
     #[must_use]
     pub const fn policy(&self) -> &ControlPolicy {
         &self.policy
+    }
+
+    /// Replaces the policy for the writes that follow.
+    ///
+    /// For a connection shared by callers with different trust, such as an operator and
+    /// an automated client: the owner sets the caller's policy before each operation.
+    pub const fn set_policy(&mut self, policy: ControlPolicy) {
+        self.policy = policy;
     }
 
     /// Returns the last known state without talking to the device.

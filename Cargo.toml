@@ -8,6 +8,7 @@ edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 authors = ["Markus Mayer"]
+repository = "https://github.com/sunsided/fnirsi"
 
 [workspace.dependencies]
 fnirsi-protocol = { path = "crates/fnirsi-protocol", version = "0.1.0" }

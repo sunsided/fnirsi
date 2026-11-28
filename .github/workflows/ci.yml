@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  RUSTDOCFLAGS: -D warnings
+
+jobs:
+  lint:
+    name: Format, clippy, docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libudev-dev pkg-config
+      - name: Install toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Clippy, feature combinations of the binary
+        run: |
+          cargo clippy -p fnirsi --no-default-features --all-targets --locked -- -D warnings
+          cargo clippy -p fnirsi --no-default-features --features tui --all-targets --locked -- -D warnings
+          cargo clippy -p fnirsi --no-default-features --features mcp --all-targets --locked -- -D warnings
+      - run: cargo doc --workspace --no-deps --document-private-items --locked
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libudev-dev pkg-config
+      - name: Install toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --workspace --locked
+
+  no-std:
+    name: no_std build of the protocol crate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        run: rustup toolchain install stable --profile minimal --target thumbv7em-none-eabihf && rustup default stable
+      - run: cargo build -p fnirsi-protocol --target thumbv7em-none-eabihf --locked
+
+  msrv:
+    name: Minimum supported Rust version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libudev-dev pkg-config
+      - name: Install toolchains
+        run: rustup toolchain install 1.88 1.95 --profile minimal
+      - name: Library crates on 1.88
+        run: cargo +1.88 check -p fnirsi-protocol -p fnirsi-psu --locked
+      - name: Binary on 1.95
+        run: cargo +1.95 check -p fnirsi --locked

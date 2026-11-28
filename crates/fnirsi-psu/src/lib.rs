@@ -36,12 +36,14 @@
 //! # Safety model
 //!
 //! - There is no raw register write.
-//! - Switching the output off is never refused.
+//! - Switching the output off is never refused. [`emergency::all_off`] does it for several
+//!   devices without waiting on any one of them.
 //! - An unrecognised model is read only.
 //! - Connecting and disconnecting never change the output state.
 #![forbid(unsafe_code)]
 
 pub mod capabilities;
+pub mod emergency;
 pub mod error;
 pub mod model;
 pub mod policy;
@@ -65,3 +67,8 @@ pub use psu::{Config, Psu};
 pub use session::Timing;
 pub use state::{DeviceInfo, Event};
 pub use transport::{Transport, TransportError};
+
+/// Compiles the examples of the crate's README as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExamples;

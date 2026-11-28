@@ -1,5 +1,7 @@
 //! Command line definition.
 
+#[cfg(feature = "mcp")]
+use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -9,9 +11,24 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 #[command(version, about)]
 pub struct Cli {
     /// Serial port of the power supply, or `sim` for a simulated IPS3608. Detected if
-    /// exactly one candidate is attached.
-    #[arg(long, global = true, env = "FNIRSI_PORT")]
+    /// exactly one candidate is attached. Falls back to the
+    /// `FNIRSI_PORT` environment variable.
+    #[arg(long, global = true)]
     pub port: Option<String>,
+
+    /// USB serial number of the power supply, as printed by `fnirsi devices`. Selects the
+    /// device whatever port it is on; `sim:<name>` selects a simulated one.
+    #[arg(long, global = true, conflicts_with = "port")]
+    pub serial: Option<String>,
+
+    /// Workbench file that names the devices and pins each to a serial number.
+    /// Falls back to the `FNIRSI_BENCH` environment variable.
+    #[arg(long, global = true, value_name = "FILE", conflicts_with_all = ["port", "serial"])]
+    pub bench: Option<PathBuf>,
+
+    /// Name of one device in the workbench file.
+    #[arg(long, global = true, value_name = "NAME")]
+    pub device: Option<String>,
 
     /// Print machine-readable JSON on stdout instead of text.
     #[arg(long, global = true)]
@@ -32,6 +49,25 @@ pub struct Cli {
     /// What to do.
     #[command(subcommand)]
     pub command: Command,
+}
+
+impl Cli {
+    /// Fills the device selection from the environment if the command line has none.
+    ///
+    /// `FNIRSI_BENCH` is used before `FNIRSI_PORT`. A selection on the command line
+    /// always wins, so an exported variable never conflicts with an explicit option.
+    #[must_use]
+    pub fn with_environment(mut self, variable: impl Fn(&str) -> Option<String>) -> Self {
+        if self.port.is_none() && self.serial.is_none() && self.bench.is_none() {
+            self.bench = variable("FNIRSI_BENCH").map(PathBuf::from);
+
+            if self.bench.is_none() {
+                self.port = variable("FNIRSI_PORT");
+            }
+        }
+
+        self
+    }
 }
 
 /// The subcommands.
@@ -68,18 +104,65 @@ pub enum Command {
     },
     /// Log every frame exchanged with the device. Sends read requests only.
     Sniff(SniffArgs),
-    /// Interactive terminal UI.
-    #[cfg(feature = "tui")]
-    Tui,
-    /// Serve the Model Context Protocol on stdio.
+    /// Switch off the output of every selected device, without waiting on any one.
     ///
-    /// Without limit options the server allows at most 5.5 V, 0.5 A and 2.5 W.
+    /// Selects all attached devices unless a port, a serial number or a workbench file
+    /// narrows it down. Exits with an error if a device did not confirm.
+    Off,
+    /// Check or apply a workbench file. Needs `--bench`.
+    #[command(subcommand)]
+    Bench(BenchCommand),
+    /// Interactive terminal UI for all selected devices.
+    #[cfg(feature = "tui")]
+    Tui(TuiArgs),
+    /// Serve the Model Context Protocol for all selected devices, on stdio or HTTP.
+    ///
+    /// For a device without limits from the command line or the workbench file, the
+    /// server allows at most 5.5 V, 0.5 A and 2.5 W.
     #[cfg(feature = "mcp")]
-    Mcp {
-        /// Let the client switch the output on. Switching off is always possible.
-        #[arg(long)]
-        allow_output_on: bool,
-    },
+    Mcp(McpArgs),
+}
+
+/// The `bench` subcommands.
+#[derive(Debug, Clone, Copy, Subcommand)]
+pub enum BenchCommand {
+    /// Validate the file and show which of its devices are attached.
+    Check,
+    /// Write the setpoints of the file. Never switches an output.
+    ///
+    /// Every device must be attached, report the expected model and have its output
+    /// off; otherwise nothing is written to any device.
+    Apply,
+}
+
+/// Options of the `tui` subcommand.
+#[cfg(feature = "tui")]
+#[derive(Debug, Args)]
+pub struct TuiArgs {
+    /// Also serve MCP over streamable HTTP on this loopback address, for example
+    /// `127.0.0.1:8808`. The endpoint is `/mcp`.
+    #[cfg(feature = "mcp")]
+    #[arg(long, value_name = "ADDR")]
+    pub mcp: Option<SocketAddr>,
+
+    /// Let MCP clients switch outputs on. Switching off is always possible.
+    #[cfg(feature = "mcp")]
+    #[arg(long, requires = "mcp")]
+    pub mcp_allow_output_on: bool,
+}
+
+/// Options of the `mcp` subcommand.
+#[cfg(feature = "mcp")]
+#[derive(Debug, Args)]
+pub struct McpArgs {
+    /// Let the client switch outputs on. Switching off is always possible.
+    #[arg(long)]
+    pub allow_output_on: bool,
+
+    /// Serve streamable HTTP on this loopback address instead of stdio, for example
+    /// `127.0.0.1:8808`. The endpoint is `/mcp`.
+    #[arg(long, value_name = "ADDR")]
+    pub listen: Option<SocketAddr>,
 }
 
 /// An output state on the command line.
@@ -171,6 +254,35 @@ mod tests {
     #[test]
     fn definition_is_valid() {
         Cli::command().debug_assert();
+    }
+
+    /// The device selectors exclude each other, and `--device` needs a bench.
+    #[test]
+    fn selectors_are_exclusive() {
+        assert!(Cli::try_parse_from(["fnirsi", "--port", "sim", "--serial", "A", "off"]).is_err());
+        assert!(Cli::try_parse_from(["fnirsi", "--bench", "b", "--serial", "A", "off"]).is_err());
+        assert!(Cli::try_parse_from(["fnirsi", "--bench", "b", "--device", "a", "off"]).is_ok());
+    }
+
+    /// The environment selects a device only if the command line does not.
+    #[test]
+    fn command_line_beats_environment() {
+        let environment = |name: &str| Some(format!("from-{name}"));
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(args)
+                .expect("parses")
+                .with_environment(environment)
+        };
+        let explicit = parse(&["fnirsi", "--serial", "A", "off"]);
+        let implicit = parse(&["fnirsi", "off"]);
+        let port_only = Cli::try_parse_from(["fnirsi", "off"])
+            .expect("parses")
+            .with_environment(|name| (name == "FNIRSI_PORT").then(|| "sim".to_owned()));
+
+        assert_eq!((explicit.port, explicit.bench), (None, None));
+        assert_eq!(implicit.bench, Some(PathBuf::from("from-FNIRSI_BENCH")));
+        assert_eq!(implicit.port, None);
+        assert_eq!(port_only.port.as_deref(), Some("sim"));
     }
 
     /// `set` needs at least one setpoint.

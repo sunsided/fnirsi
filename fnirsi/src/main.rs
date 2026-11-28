@@ -1,14 +1,19 @@
 //! Command line, terminal UI and MCP server for FNIRSI power supplies.
 //!
-//! All three frontends drive the same [`Psu`], so every write passes the same policy
-//! check in `fnirsi-psu`. Exactly one `Psu` owns the serial port at any time.
+//! All three frontends drive [`Psu`], so every write passes the same policy check in
+//! `fnirsi-psu`. Each serial port has exactly one owner at any time: the command itself,
+//! or a worker of the `hub` module when several devices are driven at once.
 #![forbid(unsafe_code)]
 
+mod bench;
 mod cli;
 mod commands;
+#[cfg(any(feature = "tui", feature = "mcp"))]
+mod hub;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod output;
+mod select;
 mod sniff;
 #[cfg(feature = "tui")]
 mod tui;
@@ -17,14 +22,14 @@ use std::io::{self, Write as _};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use clap::Parser;
-use fnirsi_psu::serial::{self, SerialTransport};
-use fnirsi_psu::sim::Simulator;
-use fnirsi_psu::{Config, ControlPolicy, Psu, Timing, Transport};
+use fnirsi_psu::serial;
+use fnirsi_psu::{ControlPolicy, Psu, Transport};
 
-use crate::cli::{Cli, Command};
+use crate::cli::{BenchCommand, Cli, Command};
+#[cfg(any(feature = "tui", feature = "mcp"))]
+use crate::hub::Hub;
 
 /// Error type of the binary: any error, shown to the user as a message.
 type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -35,16 +40,9 @@ type Result<T> = std::result::Result<T, Error>;
 /// The transport every frontend uses: a serial port or the simulator.
 type Link = Box<dyn Transport + Send>;
 
-/// Value of `--port` that selects the simulated device.
-const SIMULATOR_PORT: &str = "sim";
-
-/// Limits of the MCP server when the operator gives none: enough for logic-level work.
-#[cfg(feature = "mcp")]
-const MCP_DEFAULT_LIMITS: (f32, f32, f32) = (5.5, 0.5, 2.5);
-
 /// Parses the command line, runs the command and reports a failure on stderr.
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = Cli::parse().with_environment(|name| std::env::var(name).ok());
 
     match run(&cli) {
         Ok(()) => ExitCode::SUCCESS,
@@ -63,30 +61,91 @@ fn run(cli: &Cli) -> Result<()> {
 
     match &cli.command {
         Command::Devices => devices(),
-        Command::Sniff(args) => sniff::run(open_link(cli)?, args, &stop),
-        Command::Info => commands::info(&connect(cli, policy(cli))?, json),
-        Command::Status => commands::status(&mut connect(cli, policy(cli))?, json),
-        Command::Watch { interval } => {
-            commands::watch(&mut connect(cli, policy(cli))?, json, *interval, &stop)
-        }
-        Command::Set(args) => commands::set(&mut connect(cli, policy(cli))?, json, args),
-        Command::Output { state } => {
-            commands::output(&mut connect(cli, policy(cli))?, json, *state)
-        }
-        Command::Protect(args) => commands::protect(&mut connect(cli, policy(cli))?, json, args),
-        Command::Preset(command) => {
-            commands::preset(&mut connect(cli, policy(cli))?, json, command)
-        }
-        Command::Brightness { value } => {
-            commands::brightness(&mut connect(cli, policy(cli))?, json, *value)
-        }
+        Command::Off => commands::off(&select::all(cli)?, json),
+        Command::Bench(command) => bench(cli, *command),
+        Command::Sniff(args) => sniff::run(select::one(cli)?.open()?, args, &stop),
+        Command::Info => commands::info(&connect(cli)?, json),
+        Command::Status => commands::status(&mut connect(cli)?, json),
+        Command::Watch { interval } => commands::watch(&mut connect(cli)?, json, *interval, &stop),
+        Command::Set(args) => commands::set(&mut connect(cli)?, json, args),
+        Command::Output { state } => commands::output(&mut connect(cli)?, json, *state),
+        Command::Protect(args) => commands::protect(&mut connect(cli)?, json, args),
+        Command::Preset(command) => commands::preset(&mut connect(cli)?, json, command),
+        Command::Brightness { value } => commands::brightness(&mut connect(cli)?, json, *value),
         #[cfg(feature = "tui")]
-        Command::Tui => tui::run(connect(cli, policy(cli))?, &stop),
+        Command::Tui(args) => tui(cli, args, &stop),
         #[cfg(feature = "mcp")]
-        Command::Mcp { allow_output_on } => {
-            mcp::run(connect(cli, mcp_policy(cli, *allow_output_on))?, &stop)
+        Command::Mcp(args) => {
+            let hub = hub(cli)?;
+            let server = mcp::Server::new(Arc::clone(&hub), args.allow_output_on);
+            let outcome = match args.listen {
+                Some(address) => mcp::Http::start(server, address).map(|http| http.wait(&stop)),
+                None => mcp::serve_stdio(server, &stop),
+            };
+            hub.shutdown();
+
+            outcome
         }
     }
+}
+
+/// Runs a `bench` subcommand on the devices of the workbench file.
+fn bench(cli: &Cli, command: BenchCommand) -> Result<()> {
+    if cli.bench.is_none() {
+        return Err("pass --bench with the workbench file".into());
+    }
+
+    let targets = select::all(cli)?;
+
+    match command {
+        BenchCommand::Check => commands::bench_check(&targets, cli.json),
+        BenchCommand::Apply => commands::bench_apply(&targets, policy(cli), cli.json),
+    }
+}
+
+/// Starts the workers for every selected device.
+#[cfg(any(feature = "tui", feature = "mcp"))]
+fn hub(cli: &Cli) -> Result<Arc<Hub>> {
+    let limits = policy(cli);
+    let targets = select::all(cli)?
+        .into_iter()
+        .map(|target| {
+            let policy = target.policy(limits);
+            (target, policy)
+        })
+        .collect();
+
+    Ok(Arc::new(Hub::start(targets)))
+}
+
+/// Runs the terminal UI, with the MCP server next to it if asked for.
+#[cfg(feature = "tui")]
+fn tui(cli: &Cli, args: &cli::TuiArgs, stop: &AtomicBool) -> Result<()> {
+    let hub = hub(cli)?;
+    #[cfg(feature = "mcp")]
+    let http = args
+        .mcp
+        .map(|address| {
+            mcp::Http::start(
+                mcp::Server::new(Arc::clone(&hub), args.mcp_allow_output_on),
+                address,
+            )
+        })
+        .transpose()?;
+    #[cfg(feature = "mcp")]
+    let endpoint = http.as_ref().map(mcp::Http::url);
+    #[cfg(not(feature = "mcp"))]
+    let endpoint = {
+        let _ = args;
+        None
+    };
+
+    let outcome = tui::run(&hub, endpoint, stop);
+    #[cfg(feature = "mcp")]
+    drop(http);
+    hub.shutdown();
+
+    outcome
 }
 
 /// Prints the candidate serial ports, one per line.
@@ -109,60 +168,11 @@ fn policy(cli: &Cli) -> ControlPolicy {
     }
 }
 
-/// Builds the policy for the MCP server: conservative limits unless given otherwise.
-#[cfg(feature = "mcp")]
-fn mcp_policy(cli: &Cli, allow_output_on: bool) -> ControlPolicy {
-    let (voltage, current, power) = MCP_DEFAULT_LIMITS;
+/// Connects to the one device selected on the command line.
+fn connect(cli: &Cli) -> Result<Psu<Link>> {
+    let target = select::one(cli)?;
 
-    ControlPolicy {
-        max_voltage: cli.max_voltage.unwrap_or(voltage),
-        max_current: cli.max_current.unwrap_or(current),
-        max_power: cli.max_power.unwrap_or(power),
-        allow_output_on,
-    }
-}
-
-/// Opens the transport selected on the command line without sending anything.
-fn open_link(cli: &Cli) -> Result<Link> {
-    let port = resolve_port(cli)?;
-
-    if port == SIMULATOR_PORT {
-        let simulator = Simulator::default().with_telemetry(Duration::from_millis(600));
-        return Ok(Box::new(simulator));
-    }
-
-    let transport =
-        SerialTransport::open(&port).map_err(|error| format!("cannot open {port}: {error}"))?;
-
-    Ok(Box::new(transport))
-}
-
-/// Connects to the device selected on the command line under `policy`.
-fn connect(cli: &Cli, policy: ControlPolicy) -> Result<Psu<Link>> {
-    let config = Config {
-        policy,
-        timing: Timing::default(),
-    };
-
-    Ok(Psu::connect(open_link(cli)?, config)?)
-}
-
-/// Returns the port given on the command line, or the only candidate port.
-fn resolve_port(cli: &Cli) -> Result<String> {
-    if let Some(port) = &cli.port {
-        return Ok(port.clone());
-    }
-
-    let mut ports = serial::list_ports()?;
-
-    match ports.len() {
-        0 => Err("no power supply found; pass --port".into()),
-        1 => Ok(ports.remove(0).name),
-        _ => {
-            let names: Vec<String> = ports.into_iter().map(|port| port.name).collect();
-            Err(format!("several candidates, pass --port: {}", names.join(", ")).into())
-        }
-    }
+    target.connect(target.policy(policy(cli)))
 }
 
 /// Installs a handler for Ctrl-C and termination signals and returns the flag it sets.
