@@ -97,6 +97,11 @@ GitHub Releases. Each tag (`fnirsi-protocol-vX.Y.Z`, `fnirsi-psu-vX.Y.Z`, `fnirs
 publishes that crate to crates.io via trusted publishing from the protected `crates-io`
 environment. A `fnirsi-v*` tag also builds the release binaries (`release-binaries.yml`).
 
+The release jobs need a GitHub App that may write contents and pull requests: its Client ID
+in the repository variable `RELEASE_APP_CLIENT_ID` and its private key in the secret
+`RELEASE_APP_PRIVATE_KEY`. Without them the release-plz jobs are skipped. Tags and PRs
+created with the default `GITHUB_TOKEN` would not trigger the publish and CI workflows.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under MIT OR Apache-2.0 (examples under `fnirsi/examples/` are CC0-1.0), the same
