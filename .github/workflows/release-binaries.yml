@@ -10,6 +10,14 @@ on:
       # The binary crate's tag, plus SemVer pre-releases.
       - 'fnirsi-v[0-9]+.[0-9]+.[0-9]+'
       - 'fnirsi-v[0-9]+.[0-9]+.[0-9]+-*'
+  # Builds the binaries of an existing release with this version of the workflow, for
+  # example after a fix to the workflow itself. The tag's code is checked out.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build, for example fnirsi-v0.1.1
+        required: true
+        type: string
 
 permissions: {}
 
@@ -17,6 +25,7 @@ env:
   CARGO_TERM_COLOR: always
   BIN: fnirsi
   CRATE: fnirsi
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   build:
@@ -45,6 +54,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.TAG }}
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
@@ -67,10 +77,22 @@ jobs:
           TARGET: ${{ matrix.target }}
       - name: Extract the SBOM from the binary
         run: |
-          cargo install --locked auditable2cdx@0.1.0
+          cargo install --locked auditable2cdx@0.1.2
           mkdir -p dist
           cp "target/$TARGET/release/$BIN$EXE" dist/
-          auditable2cdx "dist/$BIN$EXE" > "dist/$BIN.cdx.json"
+          auditable2cdx "dist/$BIN$EXE" > dist/sbom.json
+          # actions/attest needs a serialNumber, which auditable2cdx omits for reproducible
+          # output. A UUID derived from the binary's hash keeps it reproducible.
+          python=$(command -v python3 || command -v python)
+          "$python" - "dist/$BIN$EXE" dist/sbom.json "dist/$BIN.cdx.json" <<'PY'
+          import hashlib, json, sys, uuid
+          binary, source, target = sys.argv[1:]
+          digest = hashlib.sha256(open(binary, "rb").read()).hexdigest()
+          sbom = json.load(open(source))
+          sbom["serialNumber"] = uuid.uuid5(uuid.NAMESPACE_URL, "sha256:" + digest).urn
+          json.dump(sbom, open(target, "w"))
+          PY
+          rm dist/sbom.json
         env:
           TARGET: ${{ matrix.target }}
           EXE: ${{ matrix.exe }}
@@ -88,7 +110,7 @@ jobs:
       - name: Package
         id: package
         run: |
-          name="$BIN-$GITHUB_REF_NAME-$TARGET"
+          name="$BIN-$TAG-$TARGET"
           cp README.md dist/ 2>/dev/null || true
           cp -r LICENSES dist/ 2>/dev/null || true
           if [ "$ARCHIVE" = zip ]; then
@@ -125,9 +147,9 @@ jobs:
       - name: Upload to the GitHub Release (created by release-plz; wait for it)
         run: |
           for _ in $(seq 1 30); do
-            gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break
             sleep 10
           done
-          gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
         env:
           GH_TOKEN: ${{ github.token }}
