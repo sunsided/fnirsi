@@ -26,6 +26,8 @@ pub struct Capabilities {
     pub protection_max: ProtectionLimits,
     /// Accepted brightness values. `None` for an unknown model.
     pub brightness: Option<RangeInclusive<u8>>,
+    /// Accepted volume values. `None` for an unknown model.
+    pub volume: Option<RangeInclusive<u8>>,
     /// Whether the model is recognised and may therefore be written to.
     pub writable: bool,
 }
@@ -48,6 +50,7 @@ impl Capabilities {
             presets: Register::PRESETS,
             protection_max: protection_bounds(model, &snapshot.protection_max),
             brightness: model.brightness_range(),
+            volume: model.volume_range(),
             writable: rating.is_some(),
         }
     }

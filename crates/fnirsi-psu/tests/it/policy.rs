@@ -203,6 +203,13 @@ fn refuses_bad_slot_and_brightness() {
         Err(Error::OutOfRange { .. })
     ));
     assert!(matches!(psu.set_brightness(0), Err(Error::Invalid { .. })));
+    assert!(matches!(
+        psu.set_volume(15),
+        Err(Error::OutOfRange {
+            parameter: Parameter::Volume,
+            ..
+        })
+    ));
     drop(psu);
     assert_eq!(simulator.writes(), []);
 }

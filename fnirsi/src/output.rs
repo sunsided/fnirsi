@@ -121,6 +121,7 @@ pub fn status_json(info: &DeviceInfo, state: &Snapshot) -> Value {
             "lvp_v": number(state.protection.under_voltage),
         },
         "brightness": state.brightness,
+        "volume": state.volume,
     })
 }
 

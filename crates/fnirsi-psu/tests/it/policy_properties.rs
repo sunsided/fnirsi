@@ -43,6 +43,7 @@ fn any_write() -> impl Strategy<Value = Action> {
             .prop_map(|(voltage, current)| Action::Setpoints { voltage, current }),
         Just(Action::OutputOn),
         any::<u8>().prop_map(Action::Brightness),
+        any::<u8>().prop_map(Action::Volume),
     ]
 }
 

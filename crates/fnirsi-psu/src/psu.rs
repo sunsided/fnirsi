@@ -250,7 +250,11 @@ impl<T: Transport> Psu<T> {
         )
     }
 
-    /// Sets the protection thresholds. Only thresholds that differ are written.
+    /// Sets the protection thresholds of the active dataset. Only thresholds that differ are
+    /// written.
+    ///
+    /// The IPS3608 keeps protection thresholds per dataset (M1 to M6); a write changes the
+    /// one that is active and leaves the others alone. The others cannot be read.
     ///
     /// # Errors
     ///
@@ -331,9 +335,46 @@ impl<T: Transport> Psu<T> {
         )
     }
 
+    /// Sets the beeper volume to a raw register value in the model's range.
+    ///
+    /// The read-back expects what the model reports for that value; on the IPS3608 the
+    /// same percentage round trip as for brightness applies
+    /// ([`Model::reported_volume`](crate::Model::reported_volume)).
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Psu::set_setpoints`].
+    pub fn set_volume(&mut self, value: u8) -> Result<(), Error> {
+        let before = self.state()?;
+        let action = Action::Volume(value);
+        policy::validate(&action, &self.capabilities, &self.policy, &before)?;
+        self.session.write_u8(Register::Volume.into(), value)?;
+        let after = self.state()?;
+        let expected = self.info.model.reported_volume(value);
+
+        verify(
+            Parameter::Volume,
+            Some(f32::from(expected)),
+            f32::from(after.volume),
+        )
+    }
+
     /// Reads any register and returns its raw payload.
     ///
     /// Meant for diagnostics and reverse engineering. There is no raw write on purpose.
+    ///
+    /// A single-register read is not equivalent to the same field in the snapshot
+    /// ([`Psu::state`]). On the IPS3608 (hardware V1.1, firmware V1.3):
+    ///
+    /// - brightness and volume read back as percentages, while the snapshot holds levels;
+    /// - [`Register::MaxVoltage`] returns a live value near 46 V, not the 36 V ceiling the
+    ///   snapshot reports;
+    /// - [`Register::OverVoltage`] to [`Register::OverTemperature`] return a settings buffer
+    ///   whose content depends on what the device did last, for example volume, brightness
+    ///   and language bytes instead of thresholds. It survives power cycles.
+    ///
+    /// Never use a single read as an authoritative setting or safety limit; the snapshot is
+    /// the reference. Details are in issue #5 of the repository.
     ///
     /// # Errors
     ///

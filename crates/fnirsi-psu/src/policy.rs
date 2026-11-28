@@ -1,5 +1,7 @@
 //! The safety check every write passes through.
 
+use std::ops::RangeInclusive;
+
 use fnirsi_protocol::{ProtectionLimits, ProtectionState, Register, Snapshot};
 
 use crate::capabilities::Capabilities;
@@ -64,6 +66,8 @@ pub enum Action {
     },
     /// Set the display brightness.
     Brightness(u8),
+    /// Set the beeper volume.
+    Volume(u8),
 }
 
 /// Decides whether `action` may be sent, given the device's limits and state.
@@ -120,7 +124,14 @@ pub fn validate(
             check(Parameter::Voltage, voltage, limits.voltage)?;
             check(Parameter::Current, current, limits.current)
         }
-        Action::Brightness(value) => check_brightness(value, capabilities),
+        Action::Brightness(value) => check_level(
+            Parameter::Brightness,
+            value,
+            capabilities.brightness.as_ref(),
+        ),
+        Action::Volume(value) => {
+            check_level(Parameter::Volume, value, capabilities.volume.as_ref())
+        }
     }
 }
 
@@ -281,21 +292,27 @@ fn check_slot(slot: u8) -> Result<(), Error> {
     }
 }
 
-/// Checks a brightness value against the model's accepted range.
-fn check_brightness(value: u8, capabilities: &Capabilities) -> Result<(), Error> {
-    let range = capabilities.brightness.as_ref().ok_or(Error::ReadOnly)?;
+/// Checks a brightness or volume value against the model's accepted range.
+///
+/// A model without a range is read only for that setting.
+fn check_level(
+    parameter: Parameter,
+    value: u8,
+    range: Option<&RangeInclusive<u8>>,
+) -> Result<(), Error> {
+    let range = range.ok_or(Error::ReadOnly)?;
 
     if range.contains(&value) {
         Ok(())
     } else if value > *range.end() {
         Err(Error::OutOfRange {
-            parameter: Parameter::Brightness,
+            parameter,
             requested: f32::from(value),
             maximum: f32::from(*range.end()),
         })
     } else {
         Err(Error::Invalid {
-            parameter: Parameter::Brightness,
+            parameter,
             requested: f32::from(value),
         })
     }

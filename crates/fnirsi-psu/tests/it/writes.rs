@@ -131,6 +131,19 @@ fn sets_brightness() {
     assert_eq!(simulator.snapshot().brightness, 14);
 }
 
+/// Volume uses the same round trip: level 7 reads back as 7, level 10 as 9.
+#[test]
+fn sets_volume_with_the_ips3608_round_trip() {
+    let mut simulator = Simulator::default();
+    let mut psu = connect(&mut simulator);
+    psu.set_volume(7).expect("level 7 survives the round trip");
+    psu.set_volume(10)
+        .expect("level 10 reads back as 9 and is accepted");
+    drop(psu);
+
+    assert_eq!(simulator.snapshot().volume, 9);
+}
+
 /// On the IPS3608 most levels read back one step lower; that is not a mismatch.
 #[test]
 fn accepts_the_ips3608_brightness_round_trip() {

@@ -1,8 +1,8 @@
 //! A simulated power supply that speaks the wire protocol.
 //!
 //! It stands in for hardware in tests and demos. It models the register map, the session
-//! rule (a closed session answers nothing), a no-load output and the brightness round trip
-//! of the IPS3608 ([`Model::reported_brightness`]). It does not model protection trips,
+//! rule (a closed session answers nothing), a no-load output and the brightness and volume
+//! round trip of the IPS3608 ([`Model::reported_brightness`]). It does not model protection trips,
 //! other rounding or timing quirks of a real unit.
 
 use std::collections::VecDeque;
@@ -207,17 +207,29 @@ impl Simulator {
             return;
         }
 
-        if register == u8::from(Register::Brightness)
-            && let [value] = payload
+        if let [value] = payload
+            && let Some(reported) = self.reported_level(register, *value)
         {
-            // Like the real device, which keeps brightness as a percentage.
-            let reported = Model::from_name(&self.model).reported_brightness(*value);
             self.store(register, &[reported]);
         } else {
             self.store(register, payload);
         }
 
         self.update_output();
+    }
+
+    /// Returns the level the image keeps for a brightness or volume write, or `None` for
+    /// other registers.
+    ///
+    /// Like the real device, which keeps both settings as percentages.
+    fn reported_level(&self, register: u8, value: u8) -> Option<u8> {
+        let model = Model::from_name(&self.model);
+
+        match Register::try_from(register) {
+            Ok(Register::Brightness) => Some(model.reported_brightness(value)),
+            Ok(Register::Volume) => Some(model.reported_volume(value)),
+            _ => None,
+        }
     }
 
     /// Copies `payload` into the image if it has the register's length.
