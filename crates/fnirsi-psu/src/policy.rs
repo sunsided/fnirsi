@@ -40,7 +40,10 @@ impl Default for ControlPolicy {
 }
 
 /// A write that is about to be sent to the device.
+///
+/// New variants may be added in minor releases; match with a `_` arm.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum Action {
     /// Set one or both setpoints. `None` leaves a setpoint as it is.
     Setpoints {
