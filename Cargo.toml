@@ -14,10 +14,20 @@ fnirsi-protocol = { path = "crates/fnirsi-protocol", version = "0.1.0" }
 fnirsi-psu = { path = "crates/fnirsi-psu", version = "0.1.0" }
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
 missing_docs = "warn"
+# Safe by default: no crate in this workspace needs unsafe.
+unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
-missing_docs_in_private_items = "warn"
 mod_module_files = "deny"
+missing_docs_in_private_items = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"
+multiple_unsafe_ops_per_block = "warn"
+cognitive_complexity = "warn"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "allow"
