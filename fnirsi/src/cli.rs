@@ -102,6 +102,11 @@ pub enum Command {
         /// Raw brightness value.
         value: u8,
     },
+    /// Set the beeper volume (0 to 14 on the IPS3608, 0 to 15 on the DPS-150).
+    Volume {
+        /// Raw volume value; 0 is silent.
+        value: u8,
+    },
     /// Log every frame exchanged with the device. Sends read requests only.
     Sniff(SniffArgs),
     /// Switch off the output of every selected device, without waiting on any one.

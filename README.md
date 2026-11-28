@@ -45,7 +45,7 @@ protocols and are not covered.
 | Frame format, checksum, session | verified on hardware | from third-party documentation |
 | Identity and 139-byte snapshot | verified on hardware | from third-party documentation |
 | Setpoints, output on/off | verified on hardware, no load | not verified |
-| Protection thresholds, presets, brightness | verified on hardware | not verified |
+| Protection thresholds, presets, brightness, volume | verified on hardware | not verified |
 | Behaviour under load, protection trips | not verified | not verified |
 
 The protocol facts come from the hardware-verified notes of
@@ -58,9 +58,15 @@ checked against a real unit; a recording of it is a test fixture in
 Observed on the IPS3608:
 
 - It pushes measurements and temperature about twice per second while a session is open.
-- Some single-register reads disagree with the snapshot (brightness reads 100 instead of
-  14, the voltage ceiling 46 V instead of 36 V). The device API therefore reads state
-  from the snapshot only.
+- Brightness and volume are stored as percentages: writing level 10 stores 71 % and the
+  snapshot reports level 9. Only levels 7 and 14 round-trip exactly; the tools expect it.
+- Single-register reads disagree with the snapshot: they return percentages, a live
+  voltage ceiling near 46 V instead of 36 V, or a settings buffer in place of the
+  protection thresholds. The device API therefore reads state from the snapshot only.
+- Each of the six presets (M1 to M6) has its own protection thresholds. The snapshot shows
+  those of the active preset, `fnirsi protect` changes only those, and which preset is
+  active is not reported.
+- The display style (light or dark) cannot be read or set over serial.
 - It ships with an over-power threshold of 295.2 W but reports an upper bound of 288 W.
 
 ## Usage
@@ -74,6 +80,7 @@ fnirsi output on|off                    switch the output
 fnirsi protect --ocp 0.5                change protection thresholds
 fnirsi preset list | set 1 -v 5 -c 1    presets M1..M6
 fnirsi brightness 10                    display brightness
+fnirsi volume 4                         beeper volume (0 is silent)
 fnirsi watch [--interval 0.5] [--json]  measurements until Ctrl-C
 fnirsi sniff [--record FILE]            log raw frames (reads only)
 fnirsi off                              switch every selected output off

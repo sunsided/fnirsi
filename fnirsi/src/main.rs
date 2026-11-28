@@ -72,6 +72,7 @@ fn run(cli: &Cli) -> Result<()> {
         Command::Protect(args) => commands::protect(&mut connect(cli)?, json, args),
         Command::Preset(command) => commands::preset(&mut connect(cli)?, json, command),
         Command::Brightness { value } => commands::brightness(&mut connect(cli)?, json, *value),
+        Command::Volume { value } => commands::volume(&mut connect(cli)?, json, *value),
         #[cfg(feature = "tui")]
         Command::Tui(args) => tui(cli, args, &stop),
         #[cfg(feature = "mcp")]

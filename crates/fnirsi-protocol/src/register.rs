@@ -89,7 +89,9 @@ registers! {
     Preset6Voltage = 0xCF,
     /// Preset 6 current in amperes. `f32`.
     Preset6Current = 0xD0,
-    /// Over-voltage protection threshold in volts. `f32`.
+    /// Over-voltage protection threshold in volts. `f32`. Writes go to the active
+    /// preset. On the IPS3608, single reads of this and the next three registers return
+    /// a context-dependent settings buffer; read the thresholds from the snapshot.
     OverVoltage = 0xD1,
     /// Over-current protection threshold in amperes. `f32`.
     OverCurrent = 0xD2,
@@ -99,9 +101,11 @@ registers! {
     OverTemperature = 0xD4,
     /// Input under-voltage protection threshold in volts. `f32`.
     UnderVoltage = 0xD5,
-    /// Display brightness. `u8`; 1..=14 on the IPS3608, 0..=15 on the DPS-150.
+    /// Display brightness. `u8`; 1..=14 on the IPS3608, 0..=15 on the DPS-150. The IPS3608
+    /// takes a level and reads back a percentage; the snapshot reports the level.
     Brightness = 0xD6,
-    /// Beeper volume. `u8`, 0..=15. Documented for the DPS-150 only.
+    /// Beeper volume. `u8`; 0..=14 on the IPS3608, 0..=15 on the DPS-150. The IPS3608
+    /// takes a level and reads back a percentage; the snapshot reports the level.
     Volume = 0xD7,
     /// Energy metering flag. `u8`, 0 or 1. Meaning verified on the IPS3608 only.
     Metering = 0xD8,
@@ -124,6 +128,8 @@ registers! {
     /// Device address. `u8`, read only. Purpose not verified.
     Address = 0xE1,
     /// Highest voltage setpoint the device accepts right now, in volts. `f32`, read only.
+    /// Read it from the snapshot: a single read on the IPS3608 returns a live value near
+    /// 46 V instead of the 36 V ceiling.
     MaxVoltage = 0xE2,
     /// Highest current setpoint the device accepts, in amperes. `f32`, read only.
     MaxCurrent = 0xE3,

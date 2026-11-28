@@ -107,6 +107,34 @@ impl Model {
     /// Other models report what was written. That is unverified on real hardware.
     #[must_use]
     pub fn reported_brightness(&self, value: u8) -> u8 {
+        self.reported_level(value)
+    }
+
+    /// Returns the volume the snapshot reports after `value` was written.
+    ///
+    /// The IPS3608 stores volume as a percentage exactly like brightness, so the same
+    /// round trip applies ([`Model::reported_brightness`]). Other models report what was
+    /// written, which is unverified on real hardware.
+    #[must_use]
+    pub fn reported_volume(&self, value: u8) -> u8 {
+        self.reported_level(value)
+    }
+
+    /// Returns the accepted volume register values, or `None` for an unknown model.
+    ///
+    /// The IPS3608 accepts 0 (silent) to 14. The DPS-150 range is taken from the protocol
+    /// notes of other projects and is unverified.
+    #[must_use]
+    pub const fn volume_range(&self) -> Option<RangeInclusive<u8>> {
+        match self {
+            Self::Ips3608 => Some(0..=14),
+            Self::Dps150 | Self::Dps150P => Some(0..=15),
+            Self::Unknown(_) => None,
+        }
+    }
+
+    /// Applies the IPS3608's percentage round trip to a level; other models keep it.
+    fn reported_level(&self, value: u8) -> u8 {
         match self {
             Self::Ips3608 => {
                 let percent = u16::from(value) * 100 / 14;
@@ -150,6 +178,18 @@ mod tests {
         assert_eq!(Model::Dps150.reported_brightness(10), 10);
     }
 
+    /// Volume follows the same round trip as brightness; levels set from the panel
+    /// (25 % shows as 3, 63 % as 8) agree with it.
+    #[test]
+    fn ips3608_volume_uses_the_brightness_round_trip() {
+        for value in 0..=14 {
+            assert_eq!(
+                Model::Ips3608.reported_volume(value),
+                Model::Ips3608.reported_brightness(value)
+            );
+        }
+    }
+
     /// The reported brightness is never above the written value, for every byte: the
     /// fallback in [`Model::reported_brightness`] is unreachable.
     #[test]
@@ -171,5 +211,6 @@ mod tests {
         assert_eq!(model.name(), "IPS9999");
         assert_eq!(model.rating(), None);
         assert_eq!(model.brightness_range(), None);
+        assert_eq!(model.volume_range(), None);
     }
 }

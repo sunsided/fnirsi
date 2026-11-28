@@ -48,6 +48,8 @@ pub enum Parameter {
     PresetSlot,
     /// Display brightness, raw register value.
     Brightness,
+    /// Beeper volume, raw register value.
+    Volume,
     /// Output switch, 0 or 1.
     Output,
 }
@@ -59,7 +61,7 @@ impl Parameter {
     pub(crate) const fn tolerance(self) -> f32 {
         match self {
             Self::Current | Self::OverCurrent => 0.0011,
-            Self::PresetSlot | Self::Brightness | Self::Output => 0.0,
+            Self::PresetSlot | Self::Brightness | Self::Volume | Self::Output => 0.0,
             _ => 0.011,
         }
     }
@@ -78,6 +80,7 @@ impl fmt::Display for Parameter {
             Self::UnderVoltage => "under-voltage threshold",
             Self::PresetSlot => "preset slot",
             Self::Brightness => "brightness",
+            Self::Volume => "volume",
             Self::Output => "output state",
         })
     }

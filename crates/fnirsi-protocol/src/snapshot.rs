@@ -35,15 +35,18 @@ pub struct Snapshot {
     pub measurements: Measurements,
     /// Internal temperature in degrees Celsius.
     pub temperature: f32,
-    /// The six presets; index 0 is preset 1.
+    /// The six presets; index 0 is preset 1. Voltage and current only: the IPS3608 keeps
+    /// protection thresholds per preset as well, but does not report them.
     pub presets: [Preset; 6],
-    /// Protection thresholds.
+    /// Protection thresholds of the active preset. Selecting another preset on the device
+    /// changes them; which preset is active is not reported.
     pub protection: ProtectionLimits,
     /// Display brightness level. The IPS3608 keeps a percentage internally and reports
-    /// `floor(percent × 14 / 100)` here, so 75 % shows as 10.
+    /// `floor(percent × 14 / 100)` here: 75 % set on the front panel shows as 10, and
+    /// writing level 10 stores 71 % and shows as 9.
     pub brightness: u8,
-    /// Beeper volume level, reported like [`Snapshot::brightness`]: 63 % on an IPS3608
-    /// shows as 8.
+    /// Beeper volume level, reported like [`Snapshot::brightness`]: 63 % set on the front
+    /// panel of an IPS3608 shows as 8.
     pub volume: u8,
     /// Metering flag, raw register value.
     pub metering: u8,
@@ -59,7 +62,9 @@ pub struct Snapshot {
     pub mode: Mode,
     /// Device address, raw register value. Purpose not verified.
     pub address: u8,
-    /// Highest voltage setpoint the device accepts right now, in volts.
+    /// Highest voltage setpoint the device accepts right now, in volts. On the IPS3608 this
+    /// is the 36 V setting ceiling; the single read of the same register returns a live
+    /// value near 46 V instead.
     pub max_voltage: f32,
     /// Highest current setpoint the device accepts, in amperes.
     pub max_current: f32,

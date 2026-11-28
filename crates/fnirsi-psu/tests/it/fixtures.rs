@@ -82,7 +82,9 @@ fn real_snapshot_parses() {
 }
 
 /// Some single-register replies disagree with the snapshot on this firmware, which is
-/// why the device API reads state from the snapshot only.
+/// why the device API reads state from the snapshot only: brightness reads as a
+/// percentage (100 here, level 14 in the snapshot) and the voltage ceiling as a live value
+/// near 46 V (36 V in the snapshot). See [`fnirsi_psu::Psu::query_raw`].
 #[test]
 fn real_single_registers_disagree_with_snapshot() {
     let frames = frames(64);

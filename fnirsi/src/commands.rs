@@ -139,6 +139,17 @@ pub fn preset(psu: &mut Psu<Link>, json: bool, command: &PresetCommand) -> Resul
     Ok(())
 }
 
+/// Sets the beeper volume and prints the resulting state.
+///
+/// # Errors
+///
+/// Fails if the value is outside the model's range or the device does not take it over.
+pub fn volume(psu: &mut Psu<Link>, json: bool, value: u8) -> Result<()> {
+    psu.set_volume(value)?;
+
+    status(psu, json)
+}
+
 /// Sets the display brightness and prints the resulting state.
 ///
 /// # Errors
