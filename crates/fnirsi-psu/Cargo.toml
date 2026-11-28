@@ -1,0 +1,27 @@
+[package]
+name = "fnirsi-psu"
+description = "Device API for FNIRSI IPS3608 / DPS-150 programmable power supplies"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+keywords = ["fnirsi", "ips3608", "dps150", "power-supply", "serial"]
+categories = ["hardware-support"]
+
+[features]
+default = ["serial"]
+# Serial port transport and port discovery.
+serial = ["dep:serialport"]
+
+[dependencies]
+fnirsi-protocol.workspace = true
+serialport = { version = "4.10.1", optional = true }
+thiserror = "2.0.21"
+
+[lints]
+workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

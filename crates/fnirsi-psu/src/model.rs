@@ -1,0 +1,127 @@
+//! Known device models and their ratings.
+
+use std::fmt;
+use std::ops::RangeInclusive;
+
+/// The product ratings of a model, which cap every setpoint.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rating {
+    /// Highest output voltage in volts.
+    pub max_voltage: f32,
+    /// Highest output current in amperes.
+    pub max_current: f32,
+    /// Highest output power in watts.
+    pub max_power: f32,
+}
+
+/// The device model, as told by its model register.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Model {
+    /// FNIRSI IPS3608: 36 V, 8 A, 285 W, mains powered.
+    Ips3608,
+    /// FNIRSI DPS-150: 30 V, 5 A, 150 W, powered from a DC input.
+    Dps150,
+    /// FNIRSI DPS-150P: a DPS-150 with a microampere display.
+    Dps150P,
+    /// A model this crate does not know. Holds the reported name. Read only.
+    Unknown(String),
+}
+
+impl Model {
+    /// Recognises a model from the content of the model register.
+    ///
+    /// Case, surrounding whitespace and NUL padding are ignored.
+    #[must_use]
+    pub fn from_name(name: &str) -> Self {
+        let name = name.trim_matches(|c: char| c.is_whitespace() || c == '\0');
+
+        match name.to_ascii_uppercase().as_str() {
+            "IPS3608" => Self::Ips3608,
+            "DPS-150" => Self::Dps150,
+            "DPS-150P" => Self::Dps150P,
+            _ => Self::Unknown(name.to_owned()),
+        }
+    }
+
+    /// Returns the model name as the device reports it.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Ips3608 => "IPS3608",
+            Self::Dps150 => "DPS-150",
+            Self::Dps150P => "DPS-150P",
+            Self::Unknown(name) => name,
+        }
+    }
+
+    /// Returns the product rating, or `None` for an unknown model.
+    #[must_use]
+    pub const fn rating(&self) -> Option<Rating> {
+        match self {
+            Self::Ips3608 => Some(Rating {
+                max_voltage: 36.0,
+                max_current: 8.0,
+                max_power: 285.0,
+            }),
+            Self::Dps150 | Self::Dps150P => Some(Rating {
+                max_voltage: 30.0,
+                max_current: 5.0,
+                max_power: 150.0,
+            }),
+            Self::Unknown(_) => None,
+        }
+    }
+
+    /// Returns the factory over-power threshold in watts where it exceeds the bound the
+    /// device reports.
+    ///
+    /// An IPS3608 (hardware V1.1, firmware V1.3) ships with 295.2 W but reports a bound of
+    /// 288 W. Without this the factory value could not be written back.
+    #[must_use]
+    pub const fn factory_over_power(&self) -> Option<f32> {
+        match self {
+            Self::Ips3608 => Some(295.2),
+            _ => None,
+        }
+    }
+
+    /// Returns the accepted brightness register values, or `None` for an unknown model.
+    #[must_use]
+    pub const fn brightness_range(&self) -> Option<RangeInclusive<u8>> {
+        match self {
+            Self::Ips3608 => Some(1..=14),
+            Self::Dps150 | Self::Dps150P => Some(0..=15),
+            Self::Unknown(_) => None,
+        }
+    }
+}
+
+impl fmt::Display for Model {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Names match regardless of case and padding.
+    #[test]
+    fn recognises_known_names() {
+        assert_eq!(Model::from_name("IPS3608"), Model::Ips3608);
+        assert_eq!(Model::from_name(" dps-150\0\0"), Model::Dps150);
+        assert_eq!(Model::from_name("DPS-150P"), Model::Dps150P);
+    }
+
+    /// Unknown names are kept and carry no rating.
+    #[test]
+    fn keeps_unknown_names() {
+        let model = Model::from_name("IPS9999 ");
+
+        assert_eq!(model, Model::Unknown("IPS9999".to_owned()));
+        assert_eq!(model.name(), "IPS9999");
+        assert_eq!(model.rating(), None);
+        assert_eq!(model.brightness_range(), None);
+    }
+}

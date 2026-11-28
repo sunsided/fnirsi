@@ -1,0 +1,436 @@
+//! The power supply as a device: operations instead of registers.
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use fnirsi_protocol::{Measurements, ProtectionLimits, Register, Snapshot};
+
+use crate::capabilities::Capabilities;
+use crate::error::{Error, Parameter, ProtocolError};
+use crate::policy::{self, Action, ControlPolicy};
+use crate::session::{Incoming, Session, Timing};
+use crate::state::{self, DeviceInfo, Event};
+use crate::transport::Transport;
+
+/// Most events kept while nobody calls [`Psu::poll`]. Older ones are dropped.
+const EVENT_LIMIT: usize = 256;
+
+/// How a connection behaves: what it may do and how patient it is.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Config {
+    /// Limits every write is checked against.
+    pub policy: ControlPolicy,
+    /// Delays to respect on the wire.
+    pub timing: Timing,
+}
+
+/// A connected power supply.
+///
+/// Connecting opens a remote session, which locks the device's front panel. Dropping the
+/// value closes the session and unlocks the panel. Neither changes the output state.
+///
+/// Every write is checked by [`policy::validate`] first, and confirmed by reading the
+/// value back afterwards, because the device does not acknowledge writes.
+///
+/// ```mermaid
+/// flowchart LR
+///     call[set_*] --> fresh[read state]
+///     fresh --> check{policy::validate}
+///     check -- refused --> err[Error]
+///     check -- ok --> write[write register, settle]
+///     write --> back[read state]
+///     back --> same{matches?}
+///     same -- no --> mismatch[ReadbackMismatch]
+///     same -- yes --> done[Ok]
+/// ```
+pub struct Psu<T: Transport> {
+    /// The open session.
+    session: Session<T>,
+    /// Identity read at connect time.
+    info: DeviceInfo,
+    /// Limits derived from the model and the latest snapshot.
+    capabilities: Capabilities,
+    /// Operator limits, fixed for the lifetime of the connection.
+    policy: ControlPolicy,
+    /// Last known state, kept current by snapshots and pushed telemetry.
+    snapshot: Snapshot,
+    /// Events not yet handed out by [`Psu::poll`]. At most [`EVENT_LIMIT`] long.
+    events: VecDeque<Event>,
+}
+
+impl<T: Transport> Psu<T> {
+    /// Opens a session on `transport` and reads the device's identity and state.
+    ///
+    /// An unrecognised model connects too, but accepts no writes except output off.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Transport`] if the pipe fails, [`Error::Timeout`] if the device
+    /// stays silent, and [`Error::Protocol`] if its state cannot be parsed.
+    pub fn connect(transport: T, config: Config) -> Result<Self, Error> {
+        let mut session = Session::open(transport, config.timing)?;
+        let info = read_info(&mut session)?;
+        let snapshot = read_snapshot(&mut session)?;
+
+        Ok(Self {
+            capabilities: Capabilities::new(&info.model, &snapshot),
+            session,
+            info,
+            policy: config.policy,
+            snapshot,
+            events: VecDeque::new(),
+        })
+    }
+
+    /// Returns the identity read when connecting.
+    #[must_use]
+    pub const fn info(&self) -> &DeviceInfo {
+        &self.info
+    }
+
+    /// Returns the device limits as of the latest state read.
+    #[must_use]
+    pub const fn capabilities(&self) -> &Capabilities {
+        &self.capabilities
+    }
+
+    /// Returns the policy this connection enforces.
+    #[must_use]
+    pub const fn policy(&self) -> &ControlPolicy {
+        &self.policy
+    }
+
+    /// Returns the last known state without talking to the device.
+    #[must_use]
+    pub const fn cached(&self) -> &Snapshot {
+        &self.snapshot
+    }
+
+    /// Reads the complete state from the device.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Timeout`] if the device does not answer, [`Error::Protocol`] if
+    /// the answer cannot be parsed, and [`Error::Transport`] if the pipe fails.
+    pub fn state(&mut self) -> Result<Snapshot, Error> {
+        let fresh = read_snapshot(&mut self.session)?;
+        // Queued frames are older than the snapshot and must not overwrite it.
+        self.absorb();
+
+        if fresh.protection_state != self.snapshot.protection_state {
+            self.push_event(Event::Protection(fresh.protection_state));
+        }
+
+        self.snapshot = fresh;
+        self.capabilities = Capabilities::new(&self.info.model, &fresh);
+
+        Ok(fresh)
+    }
+
+    /// Reads the measured output voltage, current and power.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Psu::state`].
+    pub fn telemetry(&mut self) -> Result<Measurements, Error> {
+        let register = u8::from(Register::Measurements);
+        let payload = self.session.request(register)?;
+        let measurements = Measurements::parse(&payload)
+            .map_err(|source| ProtocolError::Payload { register, source })?;
+        self.snapshot.measurements = measurements;
+
+        Ok(measurements)
+    }
+
+    /// Listens for `window` and returns everything that happened since the last call.
+    ///
+    /// Pushed telemetry also updates the cached state.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Transport`] if the pipe fails.
+    pub fn poll(&mut self, window: Duration) -> Result<Vec<Event>, Error> {
+        self.session.listen(window)?;
+        self.absorb();
+
+        Ok(self.events.drain(..).collect())
+    }
+
+    /// Sets the voltage setpoint in volts.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Psu::set_setpoints`].
+    pub fn set_voltage(&mut self, volts: f32) -> Result<(), Error> {
+        self.set_setpoints(Some(volts), None)
+    }
+
+    /// Sets the current setpoint in amperes.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Psu::set_setpoints`].
+    pub fn set_current(&mut self, amps: f32) -> Result<(), Error> {
+        self.set_setpoints(None, Some(amps))
+    }
+
+    /// Sets the voltage setpoint, the current setpoint, or both.
+    ///
+    /// When both change, a lower current is written before the voltage and a higher one
+    /// after it, so that the power never exceeds both the old and the new operating point.
+    ///
+    /// # Errors
+    ///
+    /// Returns the policy errors of [`policy::validate`] before anything is written,
+    /// [`Error::ReadbackMismatch`] if the device did not take a value over, and the
+    /// errors of [`Psu::state`].
+    pub fn set_setpoints(
+        &mut self,
+        voltage: Option<f32>,
+        current: Option<f32>,
+    ) -> Result<(), Error> {
+        let before = self.state()?;
+        let action = Action::Setpoints { voltage, current };
+        policy::validate(&action, &self.capabilities, &self.policy, &before)?;
+
+        let voltage_write = (Register::SetVoltage, voltage);
+        let current_write = (Register::SetCurrent, current);
+        let lowers_current = current.is_some_and(|amps| amps < before.set_current);
+        let writes = if lowers_current {
+            [current_write, voltage_write]
+        } else {
+            [voltage_write, current_write]
+        };
+
+        for (register, value) in writes {
+            if let Some(value) = value {
+                self.session.write_f32(register.into(), value)?;
+            }
+        }
+
+        let after = self.state()?;
+        verify(Parameter::Voltage, voltage, after.set_voltage)?;
+        verify(Parameter::Current, current, after.set_current)
+    }
+
+    /// Switches the output on or off.
+    ///
+    /// Switching off is never refused and skips the state read, so it works as an
+    /// emergency stop.
+    ///
+    /// # Errors
+    ///
+    /// For switching on: the policy errors of [`policy::validate`]. For both:
+    /// [`Error::ReadbackMismatch`] if the device did not follow, for example because a
+    /// protection tripped at once, and the errors of [`Psu::state`].
+    pub fn set_output(&mut self, on: bool) -> Result<(), Error> {
+        if on {
+            let before = self.state()?;
+            policy::validate(&Action::OutputOn, &self.capabilities, &self.policy, &before)?;
+        }
+
+        self.session
+            .write_u8(Register::Output.into(), u8::from(on))?;
+        let after = self.state()?;
+        let as_number = |state: bool| f32::from(u8::from(state));
+
+        verify(
+            Parameter::Output,
+            Some(as_number(on)),
+            as_number(after.output),
+        )
+    }
+
+    /// Sets the protection thresholds. Only thresholds that differ are written.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Psu::set_setpoints`].
+    pub fn set_protection(&mut self, thresholds: ProtectionLimits) -> Result<(), Error> {
+        let before = self.state()?;
+        let action = Action::Protection(thresholds);
+        policy::validate(&action, &self.capabilities, &self.policy, &before)?;
+        let wanted = protection_values(&thresholds);
+
+        for ((register, parameter, value), (_, _, old)) in wanted
+            .into_iter()
+            .zip(protection_values(&before.protection))
+        {
+            if (value - old).abs() > parameter.tolerance() {
+                self.session.write_f32(register.into(), value)?;
+            }
+        }
+
+        let after = self.state()?;
+
+        for ((_, parameter, value), (_, _, actual)) in
+            wanted.into_iter().zip(protection_values(&after.protection))
+        {
+            verify(parameter, Some(value), actual)?;
+        }
+
+        Ok(())
+    }
+
+    /// Stores a voltage and current pair in preset `slot`, counted from 1.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Psu::set_setpoints`]; a slot outside `1..=6` is [`Error::OutOfRange`].
+    pub fn set_preset(&mut self, slot: u8, voltage: f32, current: f32) -> Result<(), Error> {
+        let before = self.state()?;
+        let action = Action::Preset {
+            slot,
+            voltage,
+            current,
+        };
+        policy::validate(&action, &self.capabilities, &self.policy, &before)?;
+        let (voltage_register, current_register) =
+            Register::preset(slot).ok_or(Error::Invalid {
+                parameter: Parameter::PresetSlot,
+                requested: f32::from(slot),
+            })?;
+        self.session.write_f32(voltage_register.into(), voltage)?;
+        self.session.write_f32(current_register.into(), current)?;
+
+        let stored = self.state()?.presets[usize::from(slot - 1)];
+        verify(Parameter::Voltage, Some(voltage), stored.voltage)?;
+        verify(Parameter::Current, Some(current), stored.current)
+    }
+
+    /// Sets the display brightness to a raw register value in the model's range.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Psu::set_setpoints`].
+    pub fn set_brightness(&mut self, value: u8) -> Result<(), Error> {
+        let before = self.state()?;
+        let action = Action::Brightness(value);
+        policy::validate(&action, &self.capabilities, &self.policy, &before)?;
+        self.session.write_u8(Register::Brightness.into(), value)?;
+        let after = self.state()?;
+
+        verify(
+            Parameter::Brightness,
+            Some(f32::from(value)),
+            f32::from(after.brightness),
+        )
+    }
+
+    /// Reads any register and returns its raw payload.
+    ///
+    /// Meant for diagnostics and reverse engineering. There is no raw write on purpose.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Timeout`] if the device does not answer and [`Error::Transport`]
+    /// if the pipe fails.
+    pub fn query_raw(&mut self, register: u8) -> Result<Vec<u8>, Error> {
+        self.session.request(register)
+    }
+
+    /// Closes the session, which unlocks the front panel. The output state is kept.
+    ///
+    /// The device answers nothing afterwards, so every later request times out. Dropping
+    /// the value closes the session too, but cannot report a failure.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Transport`] if the close frame could not be written.
+    pub fn close(&mut self) -> Result<(), Error> {
+        self.session.close()
+    }
+
+    /// Moves everything from the session's inbox into the cache and the event queue.
+    fn absorb(&mut self) {
+        let incoming: Vec<Incoming> = self.session.drain_inbox().collect();
+
+        for item in incoming {
+            let event = match item {
+                Incoming::Warning(error) => Some(Event::Warning(error.into())),
+                Incoming::Value { register, payload } => {
+                    state::apply(&mut self.snapshot, register, &payload).unwrap_or_else(|source| {
+                        Some(Event::Warning(ProtocolError::Payload { register, source }))
+                    })
+                }
+            };
+
+            if let Some(event) = event {
+                self.push_event(event);
+            }
+        }
+    }
+
+    /// Queues an event, dropping the oldest one if the queue is full.
+    fn push_event(&mut self, event: Event) {
+        if self.events.len() == EVENT_LIMIT {
+            self.events.pop_front();
+        }
+
+        self.events.push_back(event);
+    }
+}
+
+/// Reads the model, hardware and firmware registers.
+fn read_info<T: Transport>(session: &mut Session<T>) -> Result<DeviceInfo, Error> {
+    let mut read = |register: Register| session.request(register.into()).map(|p| state::text(&p));
+    let model = read(Register::Model)?;
+
+    Ok(DeviceInfo {
+        model: crate::model::Model::from_name(&model),
+        hardware: read(Register::HardwareVersion)?,
+        firmware: read(Register::FirmwareVersion)?,
+    })
+}
+
+/// Reads and parses the snapshot register.
+fn read_snapshot<T: Transport>(session: &mut Session<T>) -> Result<Snapshot, Error> {
+    let register = u8::from(Register::Snapshot);
+    let payload = session.request(register)?;
+    let snapshot =
+        Snapshot::parse(&payload).map_err(|source| ProtocolError::Payload { register, source })?;
+
+    Ok(snapshot)
+}
+
+/// Lists the protection thresholds with their registers, in register order.
+fn protection_values(limits: &ProtectionLimits) -> [(Register, Parameter, f32); 5] {
+    [
+        (
+            Register::OverVoltage,
+            Parameter::OverVoltage,
+            limits.over_voltage,
+        ),
+        (
+            Register::OverCurrent,
+            Parameter::OverCurrent,
+            limits.over_current,
+        ),
+        (Register::OverPower, Parameter::OverPower, limits.over_power),
+        (
+            Register::OverTemperature,
+            Parameter::OverTemperature,
+            limits.over_temperature,
+        ),
+        (
+            Register::UnderVoltage,
+            Parameter::UnderVoltage,
+            limits.under_voltage,
+        ),
+    ]
+}
+
+/// Compares a written value with what the device reports. `None` means nothing was
+/// written, which always passes.
+fn verify(parameter: Parameter, expected: Option<f32>, actual: f32) -> Result<(), Error> {
+    match expected {
+        Some(expected) if (expected - actual).abs() > parameter.tolerance() => {
+            Err(Error::ReadbackMismatch {
+                parameter,
+                expected,
+                actual,
+            })
+        }
+        _ => Ok(()),
+    }
+}

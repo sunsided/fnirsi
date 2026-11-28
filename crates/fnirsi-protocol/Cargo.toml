@@ -1,0 +1,13 @@
+[package]
+name = "fnirsi-protocol"
+description = "no_std wire format of the FNIRSI IPS3608 / DPS-150 power supply serial protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+keywords = ["fnirsi", "ips3608", "dps150", "power-supply", "no-std"]
+categories = ["no-std", "embedded", "parser-implementations"]
+
+[lints]
+workspace = true

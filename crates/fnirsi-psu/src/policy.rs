@@ -1,0 +1,302 @@
+//! The safety check every write passes through.
+
+use fnirsi_protocol::{ProtectionLimits, ProtectionState, Register, Snapshot};
+
+use crate::capabilities::Capabilities;
+use crate::error::{Error, Parameter};
+
+/// Limits set by the operator, on top of what the device itself can do.
+///
+/// A frontend fixes the policy when it connects. This is what keeps an automated caller
+/// from commanding 30 V just because the supply can deliver it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ControlPolicy {
+    /// Highest voltage setpoint in volts.
+    pub max_voltage: f32,
+    /// Highest current setpoint in amperes.
+    pub max_current: f32,
+    /// Highest product of the setpoints in watts while the output is on.
+    pub max_power: f32,
+    /// Whether the output may be switched on at all. Switching off is always allowed.
+    pub allow_output_on: bool,
+}
+
+impl ControlPolicy {
+    /// A policy that adds nothing to the device's own limits.
+    pub const UNRESTRICTED: Self = Self {
+        max_voltage: f32::INFINITY,
+        max_current: f32::INFINITY,
+        max_power: f32::INFINITY,
+        allow_output_on: true,
+    };
+}
+
+impl Default for ControlPolicy {
+    fn default() -> Self {
+        Self::UNRESTRICTED
+    }
+}
+
+/// A write that is about to be sent to the device.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Action {
+    /// Set one or both setpoints. `None` leaves a setpoint as it is.
+    Setpoints {
+        /// New voltage setpoint in volts.
+        voltage: Option<f32>,
+        /// New current setpoint in amperes.
+        current: Option<f32>,
+    },
+    /// Switch the output on.
+    OutputOn,
+    /// Switch the output off.
+    OutputOff,
+    /// Set the protection thresholds.
+    Protection(ProtectionLimits),
+    /// Store a preset.
+    Preset {
+        /// Slot number, 1 to 6.
+        slot: u8,
+        /// Voltage to store in volts.
+        voltage: f32,
+        /// Current to store in amperes.
+        current: f32,
+    },
+    /// Set the display brightness.
+    Brightness(u8),
+}
+
+/// Decides whether `action` may be sent, given the device's limits and state.
+///
+/// Rules:
+///
+/// - Switching the output off is always allowed.
+/// - An unrecognised model accepts nothing else.
+/// - Values must be finite and not negative. They are rejected, never clamped.
+/// - New setpoints and presets stay within the lower of the device limit and the policy
+///   limit. A setpoint that is not being changed is not checked, so that values left out
+///   of range by someone else can be brought into range one at a time.
+/// - While the output is on, and when it is switched on, the product of the setpoints
+///   stays within the power limit. With the output off the product is not checked.
+/// - Protection thresholds that change stay within the bounds the device reports.
+/// - The output is switched on only if the policy allows it and no protection has tripped.
+///
+/// `state` must be a fresh snapshot of the device.
+///
+/// # Errors
+///
+/// Returns the [`Error`] that names the violated rule: [`Error::ReadOnly`],
+/// [`Error::Invalid`], [`Error::OutOfRange`], [`Error::OutputOnForbidden`] or
+/// [`Error::DeviceProtection`].
+pub fn validate(
+    action: &Action,
+    capabilities: &Capabilities,
+    policy: &ControlPolicy,
+    state: &Snapshot,
+) -> Result<(), Error> {
+    if matches!(action, Action::OutputOff) {
+        return Ok(());
+    }
+
+    if !capabilities.writable {
+        return Err(Error::ReadOnly);
+    }
+
+    let limits = Limits::new(capabilities, policy);
+
+    match *action {
+        Action::OutputOff => Ok(()),
+        Action::Setpoints { voltage, current } => limits.check_change(voltage, current, state),
+        Action::OutputOn => check_output_on(&limits, policy, state),
+        Action::Protection(thresholds) => {
+            check_protection(&thresholds, &state.protection, &capabilities.protection_max)
+        }
+        Action::Preset {
+            slot,
+            voltage,
+            current,
+        } => {
+            check_slot(slot)?;
+            check(Parameter::Voltage, voltage, limits.voltage)?;
+            check(Parameter::Current, current, limits.current)
+        }
+        Action::Brightness(value) => check_brightness(value, capabilities),
+    }
+}
+
+/// The effective setpoint limits: the lower of device and policy.
+struct Limits {
+    /// Highest voltage setpoint in volts.
+    voltage: f32,
+    /// Highest current setpoint in amperes.
+    current: f32,
+    /// Highest product of the setpoints in watts.
+    power: f32,
+}
+
+impl Limits {
+    /// Combines the device's capabilities with the operator's policy.
+    fn new(capabilities: &Capabilities, policy: &ControlPolicy) -> Self {
+        Self {
+            voltage: capabilities.max_voltage.min(policy.max_voltage),
+            current: capabilities.max_current.min(policy.max_current),
+            power: capabilities
+                .max_power
+                .unwrap_or(f32::INFINITY)
+                .min(policy.max_power),
+        }
+    }
+
+    /// Checks the setpoints being changed, and the resulting power if the output is on.
+    fn check_change(
+        &self,
+        voltage: Option<f32>,
+        current: Option<f32>,
+        state: &Snapshot,
+    ) -> Result<(), Error> {
+        if let Some(voltage) = voltage {
+            check(Parameter::Voltage, voltage, self.voltage)?;
+        }
+
+        if let Some(current) = current {
+            check(Parameter::Current, current, self.current)?;
+        }
+
+        if state.output {
+            let voltage = voltage.unwrap_or(state.set_voltage);
+            let current = current.unwrap_or(state.set_current);
+            check(Parameter::Power, voltage * current, self.power)?;
+        }
+
+        Ok(())
+    }
+
+    /// Checks the setpoints the output is about to be switched on with.
+    fn check_operating_point(&self, state: &Snapshot) -> Result<(), Error> {
+        check(Parameter::Voltage, state.set_voltage, self.voltage)?;
+        check(Parameter::Current, state.set_current, self.current)?;
+
+        check(
+            Parameter::Power,
+            state.set_voltage * state.set_current,
+            self.power,
+        )
+    }
+}
+
+/// Checks that `requested` is a meaningful value no greater than `maximum`.
+fn check(parameter: Parameter, requested: f32, maximum: f32) -> Result<(), Error> {
+    if !requested.is_finite() || requested < 0.0 {
+        return Err(Error::Invalid {
+            parameter,
+            requested,
+        });
+    }
+
+    if requested > maximum {
+        return Err(Error::OutOfRange {
+            parameter,
+            requested,
+            maximum,
+        });
+    }
+
+    Ok(())
+}
+
+/// Checks the conditions for switching the output on.
+fn check_output_on(limits: &Limits, policy: &ControlPolicy, state: &Snapshot) -> Result<(), Error> {
+    if !policy.allow_output_on {
+        return Err(Error::OutputOnForbidden);
+    }
+
+    if state.protection_state != ProtectionState::Normal {
+        return Err(Error::DeviceProtection(state.protection_state));
+    }
+
+    limits.check_operating_point(state)
+}
+
+/// Checks each protection threshold that changes against the bound the device reports.
+///
+/// A threshold equal to the one already on the device passes. Real units ship with
+/// values above their own reported bound, for example 295.2 W against 288 W.
+fn check_protection(
+    thresholds: &ProtectionLimits,
+    current: &ProtectionLimits,
+    bounds: &ProtectionLimits,
+) -> Result<(), Error> {
+    let checks = [
+        (
+            Parameter::OverVoltage,
+            thresholds.over_voltage,
+            current.over_voltage,
+            bounds.over_voltage,
+        ),
+        (
+            Parameter::OverCurrent,
+            thresholds.over_current,
+            current.over_current,
+            bounds.over_current,
+        ),
+        (
+            Parameter::OverPower,
+            thresholds.over_power,
+            current.over_power,
+            bounds.over_power,
+        ),
+        (
+            Parameter::OverTemperature,
+            thresholds.over_temperature,
+            current.over_temperature,
+            bounds.over_temperature,
+        ),
+        (
+            Parameter::UnderVoltage,
+            thresholds.under_voltage,
+            current.under_voltage,
+            bounds.under_voltage,
+        ),
+    ];
+
+    for (parameter, requested, existing, maximum) in checks {
+        if (requested - existing).abs() > parameter.tolerance() {
+            check(parameter, requested, maximum)?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Checks that `slot` names one of the preset slots.
+fn check_slot(slot: u8) -> Result<(), Error> {
+    if Register::preset(slot).is_some() {
+        Ok(())
+    } else {
+        Err(Error::OutOfRange {
+            parameter: Parameter::PresetSlot,
+            requested: f32::from(slot),
+            maximum: f32::from(Register::PRESETS),
+        })
+    }
+}
+
+/// Checks a brightness value against the model's accepted range.
+fn check_brightness(value: u8, capabilities: &Capabilities) -> Result<(), Error> {
+    let range = capabilities.brightness.as_ref().ok_or(Error::ReadOnly)?;
+
+    if range.contains(&value) {
+        Ok(())
+    } else if value > *range.end() {
+        Err(Error::OutOfRange {
+            parameter: Parameter::Brightness,
+            requested: f32::from(value),
+            maximum: f32::from(*range.end()),
+        })
+    } else {
+        Err(Error::Invalid {
+            parameter: Parameter::Brightness,
+            requested: f32::from(value),
+        })
+    }
+}

@@ -1,0 +1,132 @@
+//! Writes, their order, and their confirmation by read-back.
+
+use fnirsi_psu::protocol::Register;
+use fnirsi_psu::sim::Simulator;
+use fnirsi_psu::{Error, Parameter, ProtectionLimits};
+
+use crate::{assert_close, connect};
+
+/// Returns the register ids the simulator received writes for, in order.
+fn written(simulator: &Simulator) -> Vec<u8> {
+    simulator.writes().iter().map(|(id, _)| *id).collect()
+}
+
+/// Setpoints reach the device.
+#[test]
+fn sets_setpoints() {
+    let mut simulator = Simulator::default();
+    connect(&mut simulator)
+        .set_setpoints(Some(3.3), Some(0.2))
+        .expect("setpoints are accepted");
+    let state = simulator.snapshot();
+
+    assert_close(state.set_voltage, 3.3);
+    assert_close(state.set_current, 0.2);
+}
+
+/// A lower current is written before the voltage.
+#[test]
+fn lowers_current_before_voltage() {
+    let mut simulator = Simulator::default();
+    connect(&mut simulator)
+        .set_setpoints(Some(12.0), Some(0.5))
+        .expect("setpoints are accepted");
+
+    assert_eq!(written(&simulator), [0xC2, 0xC1]);
+}
+
+/// A higher current is written after the voltage.
+#[test]
+fn raises_current_after_voltage() {
+    let mut simulator = Simulator::default();
+    connect(&mut simulator)
+        .set_setpoints(Some(3.3), Some(2.0))
+        .expect("setpoints are accepted");
+
+    assert_eq!(written(&simulator), [0xC1, 0xC2]);
+}
+
+/// Setting one setpoint leaves the other untouched.
+#[test]
+fn single_setpoint_writes_one_register() {
+    let mut simulator = Simulator::default();
+    connect(&mut simulator)
+        .set_voltage(9.0)
+        .expect("voltage is accepted");
+
+    assert_eq!(written(&simulator), [0xC1]);
+    assert_close(simulator.snapshot().set_current, 1.0);
+}
+
+/// A write the device swallowed is noticed.
+#[test]
+fn detects_lost_write() {
+    let mut simulator = Simulator::default();
+    simulator.faults.drop_writes = true;
+    let result = connect(&mut simulator).set_voltage(9.0);
+
+    assert!(matches!(
+        result,
+        Err(Error::ReadbackMismatch {
+            parameter: Parameter::Voltage,
+            ..
+        })
+    ));
+}
+
+/// The output follows on and off.
+#[test]
+fn switches_output() {
+    let mut simulator = Simulator::default();
+    let mut psu = connect(&mut simulator);
+    psu.set_output(true).expect("output switches on");
+    let on = psu.state().expect("state is read");
+    psu.set_output(false).expect("output switches off");
+    let off = psu.state().expect("state is read");
+
+    assert!(on.output);
+    assert_close(on.measurements.voltage, 5.0);
+    assert!(!off.output);
+    assert_close(off.measurements.voltage, 0.0);
+}
+
+/// Only thresholds that differ are written.
+#[test]
+fn writes_changed_protection_thresholds_only() {
+    let mut simulator = Simulator::default();
+    let mut psu = connect(&mut simulator);
+    let thresholds = ProtectionLimits {
+        over_current: 2.5,
+        ..psu.state().expect("state is read").protection
+    };
+    psu.set_protection(thresholds)
+        .expect("thresholds are accepted");
+    drop(psu);
+
+    assert_eq!(written(&simulator), [u8::from(Register::OverCurrent)]);
+    assert_close(simulator.snapshot().protection.over_current, 2.5);
+}
+
+/// A preset is stored in its slot.
+#[test]
+fn stores_preset() {
+    let mut simulator = Simulator::default();
+    connect(&mut simulator)
+        .set_preset(3, 12.0, 1.5)
+        .expect("preset is accepted");
+    let preset = simulator.snapshot().presets[2];
+
+    assert_close(preset.voltage, 12.0);
+    assert_close(preset.current, 1.5);
+}
+
+/// Brightness is written as a raw value.
+#[test]
+fn sets_brightness() {
+    let mut simulator = Simulator::default();
+    connect(&mut simulator)
+        .set_brightness(14)
+        .expect("brightness is accepted");
+
+    assert_eq!(simulator.snapshot().brightness, 14);
+}
