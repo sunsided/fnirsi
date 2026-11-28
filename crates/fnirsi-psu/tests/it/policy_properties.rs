@@ -55,7 +55,8 @@ proptest! {
         state in any_state(),
         writable in any::<bool>(),
     ) {
-        let capabilities = Capabilities { writable, ..capabilities() };
+        let mut capabilities = capabilities();
+        capabilities.writable = writable;
 
         prop_assert!(policy::validate(&Action::OutputOff, &capabilities, &policy, &state).is_ok());
     }
@@ -67,7 +68,8 @@ proptest! {
         policy in any_policy(),
         state in any_state(),
     ) {
-        let capabilities = Capabilities { writable: false, ..capabilities() };
+        let mut capabilities = capabilities();
+        capabilities.writable = false;
         let result = policy::validate(&action, &capabilities, &policy, &state);
 
         prop_assert!(matches!(result, Err(Error::ReadOnly)), "{result:?}");

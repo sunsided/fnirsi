@@ -11,7 +11,11 @@ use crate::model::Model;
 /// Setpoint limits are the lower of the model's product rating and what the device
 /// reports. A unit may report slightly more than its rating, and the DPS-150 reports a
 /// voltage ceiling that follows its input voltage, so these values can change over time.
+///
+/// New fields may be added in minor releases, so the struct cannot be built with a
+/// literal outside this crate; use [`Capabilities::new`].
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Capabilities {
     /// Highest voltage setpoint in volts.
     pub max_voltage: f32,

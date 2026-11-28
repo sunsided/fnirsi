@@ -26,7 +26,10 @@ pub enum ProtocolError {
 }
 
 /// A quantity that a request sets or that a check compares.
+///
+/// New variants may be added in minor releases; match with a `_` arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Parameter {
     /// Voltage setpoint in volts.
     Voltage,
@@ -87,7 +90,10 @@ impl fmt::Display for Parameter {
 }
 
 /// Anything that can go wrong while talking to a power supply.
+///
+/// New variants may be added in minor releases; match with a `_` arm.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// The byte pipe failed.
     #[error(transparent)]
