@@ -1,0 +1,17 @@
+@schema fnirsi-workbench@1.0.0
+
+devices:
+  - name: logic
+    serial: "0123456789AB"
+    model: IPS3608
+    limits:
+      max_voltage: 5.5
+      max_current: 1.0
+      max_power: 5.0
+    setpoints:
+      voltage: 3.3
+      current: 0.2
+  - name: motor
+    serial: "0A1B2C3D4E5F"
+    limits:
+      max_voltage: 24.0

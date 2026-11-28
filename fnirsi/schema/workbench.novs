@@ -1,0 +1,31 @@
+# Schema of a fnirsi workbench file: the power supplies on a bench, each pinned by its
+# USB serial number so that a name always means the same physical unit.
+@schema fnirsi-workbench@1.0.0
+@root Workbench
+
+# Operator limits for one device. A limit that is left out is not restricted beyond
+# what the device itself can do.
+record Limits:
+  max_voltage?: float @range(0..)
+  max_current?: float @range(0..)
+  max_power?: float @range(0..)
+
+# Setpoints written by `fnirsi bench apply`. The output is never switched by it.
+record Setpoints:
+  voltage?: float @range(0..)
+  current?: float @range(0..)
+
+record Device:
+  # Name used on the command line, in the terminal UI and by MCP clients.
+  name: string @key @len(1..32)
+  # USB serial number as printed by `fnirsi devices`. Quote it: a serial made of digits
+  # would otherwise be read as a number.
+  serial: string @len(1..64)
+  # Expected content of the model register, for example IPS3608. A different model is
+  # refused before anything is written.
+  model?: string @len(1..32)
+  limits?: Limits
+  setpoints?: Setpoints
+
+record Workbench:
+  devices: Device[] @len(1..)

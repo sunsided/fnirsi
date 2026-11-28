@@ -50,12 +50,85 @@ fnirsi preset list | set 1 -v 5 -c 1    presets M1..M6
 fnirsi brightness 10                    display brightness
 fnirsi watch [--interval 0.5] [--json]  measurements until Ctrl-C
 fnirsi sniff [--record FILE]            log raw frames (reads only)
-fnirsi tui                              terminal UI
-fnirsi mcp [--allow-output-on]          MCP server on stdio
+fnirsi off                              switch every selected output off
+fnirsi bench check | apply              check or apply a workbench file
+fnirsi tui [--mcp 127.0.0.1:8808]       terminal UI for all selected devices
+fnirsi mcp [--listen 127.0.0.1:8808]    MCP server on stdio or HTTP
 ```
 
-The port is detected if exactly one candidate is attached. Otherwise pass `--port` or
-set `FNIRSI_PORT`. `--port sim` uses a built-in simulated IPS3608.
+### Selecting devices
+
+| Option | Selects |
+| --- | --- |
+| none | the attached candidate; `tui`, `mcp` and `off` take all of them |
+| `--port /dev/ttyACM0` (`FNIRSI_PORT`) | the device on that port; `sim` is a simulated IPS3608 |
+| `--serial 0123456789AB` | the device with that USB serial number, on whatever port |
+| `--bench FILE` (`FNIRSI_BENCH`) | the devices of a workbench file |
+| `--bench FILE --device NAME` | one device of the file |
+
+An option on the command line wins over the environment variables, and `FNIRSI_BENCH`
+over `FNIRSI_PORT`.
+
+`fnirsi devices` prints port and serial number of every candidate. A command for one
+device (`status`, `set`, ...) refuses to guess between several.
+
+A serial number is matched exactly. A pinned device that is not attached is an error;
+no other device is taken in its place. Two ports that report the same serial number
+are refused. The serial number is the one of the USB interface: the register protocol
+has no serial number of its own (all 256 register ids were probed on an IPS3608). It
+stayed the same across sessions, a move to another USB port and a power cycle on the
+one unit tested; that identical units report
+different serial numbers is expected of the USB controller but not yet verified with
+two units.
+
+### Workbench file
+
+A workbench file names the supplies of a bench in [NOVA](https://crates.io/crates/novafile)
+text and pins each to a serial number. It is checked against
+[`fnirsi/schema/workbench.novs`](fnirsi/schema/workbench.novs), which is built into the
+binary. See [`examples/workbench.nova`](examples/workbench.nova).
+
+```text
+@schema fnirsi-workbench@1.0.0
+
+devices:
+  - name: logic
+    serial: "0123456789AB"      # quote it: digits alone would be a number
+    model: IPS3608              # optional; another model is refused before any write
+    limits:                     # optional operator limits
+      max_voltage: 5.5
+      max_current: 1.0
+    setpoints:                  # optional; written by `bench apply`
+      voltage: 3.3
+      current: 0.2
+```
+
+- `fnirsi --bench FILE bench check` validates the file and shows which devices are
+  attached.
+- `fnirsi --bench FILE bench apply` writes the setpoints. It first connects to every
+  device; if one is missing, reports another model, has its output on or would break a
+  limit, nothing is written to any device. It never switches an output.
+- Limits of the file and `--max-*` options both apply; the stricter one wins.
+- A serial `sim:<name>` is a simulated device, for trying a bench without hardware.
+
+### Terminal UI
+
+`fnirsi tui` shows one tab per device with large voltage, current and power readouts,
+setpoints, supply data, protection thresholds, presets and a history graph. The layout
+is in the style of a bench supply front panel; it is not a copy of the device screen.
+
+| Key | Action |
+| --- | --- |
+| `Tab`, `←` `→`, `1`..`9` | select a device |
+| `v`, `c` | edit the voltage or current setpoint: starts from the current value; `↑` `↓` and `PgUp` `PgDn` step it, typing replaces it, `Enter` applies |
+| `o` | switch the output; switching on shows what would be switched on and asks for `Enter` or `y` |
+| `m` | choose a preset with `↑` `↓` or `1`..`6`, `Enter` loads it into the setpoints |
+| `Esc` | cancel a dialog |
+| `Space` or `x` | **all off**: switch every output off, in any mode |
+| `q`, `Ctrl-C` | quit; outputs stay as they are |
+
+Each device has its own worker, so one that stops answering does not block the keys or
+the other devices. A lost device is retried, by serial number where it is pinned.
 
 `--json` prints one JSON object on stdout (one per line for `watch`). Diagnostics go to
 stderr.
@@ -88,17 +161,35 @@ rule also matches other devices built on it.
   clamped.
 - `--max-voltage`, `--max-current` and `--max-power` add operator limits on top of the
   device limits.
-- `output off` is never refused.
+- `output off` is never refused. `fnirsi off` and the UI's all-off send the off frame
+  to every device before waiting on any, do not read the model first, and report each
+  device that did not confirm.
+- A serial port has one owner. While `fnirsi tui` or `fnirsi mcp` runs, a second
+  `fnirsi off` cannot open the same port and fails for that device: use the all-off of
+  the running program (`Space`, or the `psu_all_off` tool).
 - `output on` is refused while a protection has tripped. Clear the trip on the device.
 - An unrecognised model is read only.
 - There is no raw register write, and the firmware and baud commands are never sent.
 
 ### MCP
 
-`fnirsi mcp` serves the tools `psu_get_info`, `psu_get_state`, `psu_set_voltage`,
-`psu_set_current`, `psu_set_output`, `psu_set_protection` and `psu_watch`. Its limits
-are fixed at start and default to 5.5 V, 0.5 A and 2.5 W. The client can switch the
-output on only if the server was started with `--allow-output-on`.
+`fnirsi mcp` serves the selected devices on stdio; `fnirsi mcp --listen 127.0.0.1:8808`
+and `fnirsi tui --mcp 127.0.0.1:8808` serve streamable HTTP at `/mcp`, the latter next
+to the terminal UI on the same devices.
+
+Tools: `psu_list_devices`, `psu_get_info`, `psu_get_state`, `psu_set_voltage`,
+`psu_set_current`, `psu_set_output`, `psu_set_protection`, `psu_watch` and
+`psu_all_off`. With several devices the tools take the device name.
+
+- A limit set with `--max-*` or in the workbench file applies to MCP clients as well.
+  Where the operator set none, the server allows 5.5 V, 0.5 A and 2.5 W.
+- The client can switch an output on only with `--allow-output-on`
+  (`--mcp-allow-output-on` for the UI). Switching off always works.
+- The HTTP server has no authentication. It binds to loopback addresses only and
+  rejects requests with a foreign `Host` header or with any `Origin` header, so web
+  pages cannot call it. Every local process can.
+- All-off does not latch: a client that may switch outputs on can do so again
+  afterwards.
 
 ```json
 { "mcpServers": { "psu": { "command": "fnirsi", "args": ["mcp", "--max-voltage", "5.5"] } } }
@@ -112,7 +203,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 FNIRSI_PORT=/dev/ttyACM0 cargo test -p fnirsi-psu --test hardware -- --ignored
 ```
 
-The hardware test is ignored by default. It never switches the output on and restores
+The library crates build with Rust 1.88; the `fnirsi` binary needs 1.95 because of the
+workbench file parser. The hardware test is ignored by default. It never switches the output on and restores
 the setpoints it changes.
 
 ## License
