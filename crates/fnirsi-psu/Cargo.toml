@@ -11,6 +11,11 @@ readme = "README.md"
 keywords = ["fnirsi", "ips3608", "dps150", "power-supply", "serial"]
 categories = ["hardware-support"]
 
+# Renders the mermaid diagrams of the module docs on docs.rs.
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--html-in-header", "docs/mermaid.html"]
+
 [features]
 default = ["serial"]
 # Serial port transport and port discovery.
