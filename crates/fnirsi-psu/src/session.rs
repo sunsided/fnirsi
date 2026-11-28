@@ -69,6 +69,17 @@ pub(crate) struct Session<T: Transport> {
 impl<T: Transport> Session<T> {
     /// Sends the session open frame and waits for the device to settle.
     pub(crate) fn open(transport: T, timing: Timing) -> Result<Self, Error> {
+        let mut session = Self::begin(transport, timing)?;
+        session.listen(timing.session_settle)?;
+
+        Ok(session)
+    }
+
+    /// Sends the session open frame and returns at once.
+    ///
+    /// The device may drop requests for [`Timing::session_settle`] afterwards. The caller
+    /// waits that out, which lets several sessions settle at the same time.
+    pub(crate) fn begin(transport: T, timing: Timing) -> Result<Self, Error> {
         let mut session = Self {
             transport,
             decoder: Decoder::new(),
@@ -77,9 +88,15 @@ impl<T: Transport> Session<T> {
             open: true,
         };
         session.send(|out| encode::session(true, out))?;
-        session.listen(timing.session_settle)?;
 
         Ok(session)
+    }
+
+    /// Writes a byte register and returns at once, without the settle pause.
+    ///
+    /// The caller must send nothing else for [`Timing::set_settle`].
+    pub(crate) fn fire_u8(&mut self, register: u8, value: u8) -> Result<(), Error> {
+        self.send(|out| encode::set_u8(register, value, out))
     }
 
     /// Sends the session close frame, once. Later calls do nothing.
@@ -124,7 +141,7 @@ impl<T: Transport> Session<T> {
 
     /// Writes a byte register and waits out the settle time.
     pub(crate) fn write_u8(&mut self, register: u8, value: u8) -> Result<(), Error> {
-        self.send(|out| encode::set_u8(register, value, out))?;
+        self.fire_u8(register, value)?;
         thread::sleep(self.timing.set_settle);
 
         Ok(())

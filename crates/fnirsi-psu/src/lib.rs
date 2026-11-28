@@ -36,12 +36,14 @@
 //! # Safety model
 //!
 //! - There is no raw register write.
-//! - Switching the output off is never refused.
+//! - Switching the output off is never refused. [`emergency::all_off`] does it for several
+//!   devices without waiting on any one of them.
 //! - An unrecognised model is read only.
 //! - Connecting and disconnecting never change the output state.
 #![forbid(unsafe_code)]
 
 pub mod capabilities;
+pub mod emergency;
 pub mod error;
 pub mod model;
 pub mod policy;

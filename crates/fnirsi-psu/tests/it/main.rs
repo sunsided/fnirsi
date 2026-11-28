@@ -1,6 +1,7 @@
 //! Integration tests of the device API against the simulated power supply.
 
 mod connect;
+mod emergency;
 mod fixtures;
 mod policy;
 mod writes;
