@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.2.0](https://github.com/sunsided/fnirsi/compare/fnirsi-psu-v0.1.0...fnirsi-psu-v0.2.0) - 2026-11-28
+
+### Added
+
+- Add volume control
+- Add badges to the READMEs
+- Add property tests for the frame round trip and the safety policy
+
+### Changed
+
+- Mark the growing fnirsi-psu types as non-exhaustive
+- Clarify the IPS3608 docs and test silent volume
+- Document the IPS3608 register quirks found in issue #5
+- Document what the brightness tests and the simulator cover
+- Give each crate its own version
+- Render the fnirsi-psu diagrams on docs.rs
+- State the example license and the contribution terms in the READMEs
+- Link the license texts absolutely in the crate READMEs
+
+### Fixed
+
+- Fix the brightness read-back on the IPS3608
