@@ -227,3 +227,12 @@ you set; do not rely on it as the only protection of a circuit, a battery or a p
 
 Licensed under either of [Apache License, Version 2.0](https://github.com/sunsided/fnirsi/blob/main/LICENSE-APACHE) or
 [MIT license](https://github.com/sunsided/fnirsi/blob/main/LICENSE-MIT) at your option.
+
+The example workbench file
+[`fnirsi/examples/workbench.nova`](https://github.com/sunsided/fnirsi/blob/main/fnirsi/examples/workbench.nova)
+is released under [CC0-1.0](https://github.com/sunsided/fnirsi/blob/main/LICENSES/CC0-1.0.txt):
+copy it into your own setup without attribution.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for
+inclusion in this work by you, as defined in the Apache-2.0 license, shall be dual licensed
+as above, without any additional terms or conditions.
