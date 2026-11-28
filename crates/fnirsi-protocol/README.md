@@ -31,5 +31,5 @@ warranty; see the [disclaimer](https://github.com/sunsided/fnirsi#disclaimer).
 
 ## License
 
-Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
-[MIT license](LICENSE-MIT) at your option.
+Licensed under either of [Apache License, Version 2.0](https://github.com/sunsided/fnirsi/blob/main/LICENSE-APACHE) or
+[MIT license](https://github.com/sunsided/fnirsi/blob/main/LICENSE-MIT) at your option.
