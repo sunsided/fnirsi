@@ -96,6 +96,28 @@ impl Model {
     }
 }
 
+impl Model {
+    /// Returns the brightness the snapshot reports after `value` was written.
+    ///
+    /// The IPS3608 (hardware V1.1, firmware V1.3) stores brightness as a whole percentage,
+    /// `floor(value × 100 / 14)`, and reports `floor(percent × 14 / 100)` in the snapshot.
+    /// The round trip loses one step for every level except 7 and 14: writing 10 stores
+    /// 71 % and reads back as 9. Measured for all 14 levels; see issue #5.
+    ///
+    /// Other models report what was written. That is unverified on real hardware.
+    #[must_use]
+    pub fn reported_brightness(&self, value: u8) -> u8 {
+        match self {
+            Self::Ips3608 => {
+                let percent = u16::from(value) * 100 / 14;
+                // Never above `value`, so it always fits.
+                u8::try_from(percent * 14 / 100).unwrap_or(value)
+            }
+            _ => value,
+        }
+    }
+}
+
 impl fmt::Display for Model {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.name())
@@ -112,6 +134,32 @@ mod tests {
         assert_eq!(Model::from_name("IPS3608"), Model::Ips3608);
         assert_eq!(Model::from_name(" dps-150\0\0"), Model::Dps150);
         assert_eq!(Model::from_name("DPS-150P"), Model::Dps150P);
+    }
+
+    /// The IPS3608 brightness round trip matches the levels measured on a real unit.
+    #[test]
+    fn ips3608_brightness_round_trip_matches_the_device() {
+        // Snapshot level (0xFF, offset 96) after writing levels 1..=14 to 0xD6, measured
+        // on an IPS3608 with hardware V1.1 and firmware V1.3 (issue #5).
+        let measured = [0, 1, 2, 3, 4, 5, 7, 7, 8, 9, 10, 11, 12, 14];
+        let reported: Vec<u8> = (1..=14)
+            .map(|v| Model::Ips3608.reported_brightness(v))
+            .collect();
+
+        assert_eq!(reported, measured);
+        assert_eq!(Model::Dps150.reported_brightness(10), 10);
+    }
+
+    /// The reported brightness is never above the written value, for every byte: the
+    /// fallback in [`Model::reported_brightness`] is unreachable.
+    #[test]
+    fn reported_brightness_never_exceeds_the_written_value() {
+        for value in u8::MIN..=u8::MAX {
+            assert!(
+                Model::Ips3608.reported_brightness(value) <= value,
+                "{value}"
+            );
+        }
     }
 
     /// Unknown names are kept and carry no rating.

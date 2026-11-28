@@ -39,9 +39,11 @@ pub struct Snapshot {
     pub presets: [Preset; 6],
     /// Protection thresholds.
     pub protection: ProtectionLimits,
-    /// Display brightness, raw register value.
+    /// Display brightness level. The IPS3608 keeps a percentage internally and reports
+    /// `floor(percent × 14 / 100)` here, so 75 % shows as 10.
     pub brightness: u8,
-    /// Beeper volume, raw register value. Unverified on the IPS3608.
+    /// Beeper volume level, reported like [`Snapshot::brightness`]: 63 % on an IPS3608
+    /// shows as 8.
     pub volume: u8,
     /// Metering flag, raw register value.
     pub metering: u8,

@@ -130,3 +130,14 @@ fn sets_brightness() {
 
     assert_eq!(simulator.snapshot().brightness, 14);
 }
+
+/// On the IPS3608 most levels read back one step lower; that is not a mismatch.
+#[test]
+fn accepts_the_ips3608_brightness_round_trip() {
+    let mut simulator = Simulator::default();
+    connect(&mut simulator)
+        .set_brightness(10)
+        .expect("level 10 reads back as 9 and is accepted");
+
+    assert_eq!(simulator.snapshot().brightness, 9);
+}
