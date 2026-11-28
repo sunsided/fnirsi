@@ -309,6 +309,9 @@ impl<T: Transport> Psu<T> {
 
     /// Sets the display brightness to a raw register value in the model's range.
     ///
+    /// The read-back expects what the model reports for that value, which on the IPS3608
+    /// is often one step lower ([`Model::reported_brightness`](crate::Model::reported_brightness)).
+    ///
     /// # Errors
     ///
     /// Same as [`Psu::set_setpoints`].
@@ -319,9 +322,11 @@ impl<T: Transport> Psu<T> {
         self.session.write_u8(Register::Brightness.into(), value)?;
         let after = self.state()?;
 
+        let expected = self.info.model.reported_brightness(value);
+
         verify(
             Parameter::Brightness,
-            Some(f32::from(value)),
+            Some(f32::from(expected)),
             f32::from(after.brightness),
         )
     }

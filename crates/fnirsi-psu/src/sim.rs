@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use fnirsi_protocol::{Command, Decoder, Direction, Frame, MAX_FRAME, Register, Snapshot};
 
+use crate::model::Model;
 use crate::transport::{Transport, TransportError};
 
 /// How long an idle [`Transport::read`] blocks, so that callers do not spin.
@@ -205,7 +206,16 @@ impl Simulator {
             return;
         }
 
-        self.store(register, payload);
+        if register == u8::from(Register::Brightness)
+            && let [value] = payload
+        {
+            // Like the real device, which keeps brightness as a percentage.
+            let reported = Model::from_name(&self.model).reported_brightness(*value);
+            self.store(register, &[reported]);
+        } else {
+            self.store(register, payload);
+        }
+
         self.update_output();
     }
 
