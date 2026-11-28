@@ -1,5 +1,13 @@
 # fnirsi-protocol
 
+[![crates.io](https://img.shields.io/crates/v/fnirsi-protocol.svg)](https://crates.io/crates/fnirsi-protocol)
+[![docs.rs](https://img.shields.io/docsrs/fnirsi-protocol)](https://docs.rs/fnirsi-protocol)
+[![CI](https://github.com/sunsided/fnirsi/actions/workflows/ci.yml/badge.svg)](https://github.com/sunsided/fnirsi/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/sunsided/fnirsi/graph/badge.svg)](https://codecov.io/gh/sunsided/fnirsi)
+[![MSRV](https://img.shields.io/crates/msrv/fnirsi-protocol)](https://crates.io/crates/fnirsi-protocol)
+[![License](https://img.shields.io/crates/l/fnirsi-protocol)](https://github.com/sunsided/fnirsi#license)
+[![unsafe forbidden](https://img.shields.io/badge/unsafe-forbidden-success.svg)](https://github.com/rust-secure-code/safety-dance/)
+
 `no_std`, allocation-free wire format of the serial protocol spoken by FNIRSI IPS3608
 and DPS-150 programmable power supplies: frames with checksum, a streaming decoder that
 resynchronises after garbage, the register map, and the layout of the 139-byte state

@@ -1,15 +1,22 @@
 # fnirsi
 
+[![crates.io](https://img.shields.io/crates/v/fnirsi.svg)](https://crates.io/crates/fnirsi)
+[![CI](https://github.com/sunsided/fnirsi/actions/workflows/ci.yml/badge.svg)](https://github.com/sunsided/fnirsi/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/sunsided/fnirsi/graph/badge.svg)](https://codecov.io/gh/sunsided/fnirsi)
+[![MSRV](https://img.shields.io/crates/msrv/fnirsi)](https://crates.io/crates/fnirsi)
+[![License](https://img.shields.io/crates/l/fnirsi)](https://github.com/sunsided/fnirsi#license)
+[![unsafe forbidden](https://img.shields.io/badge/unsafe-forbidden-success.svg)](https://github.com/rust-secure-code/safety-dance/)
+
 Rust control software for FNIRSI programmable bench power supplies that speak the
 IPS3608 / DPS-150 serial protocol over USB.
 
 Unofficial: not affiliated with or endorsed by FNIRSI. See [Disclaimer](#disclaimer).
 
-| Package | What it is |
-|---|---|
-| [`fnirsi-protocol`](https://github.com/sunsided/fnirsi/tree/main/crates/fnirsi-protocol) | `no_std`, allocation-free wire format: frames, streaming decoder, registers, snapshot layout |
-| [`fnirsi-psu`](https://github.com/sunsided/fnirsi/tree/main/crates/fnirsi-psu) | Device API: serial transport, detection, checked writes with read-back, simulator |
-| [`fnirsi`](https://github.com/sunsided/fnirsi/tree/main/fnirsi) | One binary with a command line, a terminal UI and an MCP server |
+| Package | Version | What it is |
+|---|---|---|
+| [`fnirsi-protocol`](https://github.com/sunsided/fnirsi/tree/main/crates/fnirsi-protocol) | [![crates.io](https://img.shields.io/crates/v/fnirsi-protocol.svg)](https://crates.io/crates/fnirsi-protocol) | `no_std`, allocation-free wire format: frames, streaming decoder, registers, snapshot layout |
+| [`fnirsi-psu`](https://github.com/sunsided/fnirsi/tree/main/crates/fnirsi-psu) | [![crates.io](https://img.shields.io/crates/v/fnirsi-psu.svg)](https://crates.io/crates/fnirsi-psu) | Device API: serial transport, detection, checked writes with read-back, simulator |
+| [`fnirsi`](https://github.com/sunsided/fnirsi/tree/main/fnirsi) | [![crates.io](https://img.shields.io/crates/v/fnirsi.svg)](https://crates.io/crates/fnirsi) | One binary with a command line, a terminal UI and an MCP server |
 
 FNIRSI devices of other families (for example the FNB USB testers) use different
 protocols and are not covered.
