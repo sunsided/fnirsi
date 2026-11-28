@@ -27,3 +27,6 @@ workspace = true
 [[test]]
 name = "it"
 path = "tests/it/main.rs"
+
+[dev-dependencies]
+proptest = "1.12.0"

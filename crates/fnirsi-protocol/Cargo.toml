@@ -13,3 +13,6 @@ categories = ["no-std", "embedded", "parser-implementations"]
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+proptest = "1.12.0"
