@@ -506,6 +506,24 @@ mod tests {
         assert!(hub.all_off().iter().all(|(_, outcome)| outcome.is_ok()));
     }
 
+    /// A request to a stopped worker fails at once instead of waiting forever: the task
+    /// is dropped, and with it the sending end of the reply.
+    #[test]
+    fn request_after_shutdown_fails() {
+        let hub = hub();
+        hub.shutdown();
+        let device = &hub.devices()[0];
+        let refused = wait(&device.request(ControlPolicy::default(), |_| Ok(())));
+
+        assert!(
+            refused
+                .expect_err("stopped")
+                .to_string()
+                .contains("worker has stopped")
+        );
+        assert!(wait(&device.off()).is_err());
+    }
+
     /// With several devices a name is required, and an unknown name lists the choices.
     #[test]
     fn find_needs_a_name_among_several() {
