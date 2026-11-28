@@ -3,6 +3,8 @@
 Rust control software for FNIRSI programmable bench power supplies that speak the
 IPS3608 / DPS-150 serial protocol over USB.
 
+Unofficial: not affiliated with or endorsed by FNIRSI. See [Disclaimer](#disclaimer).
+
 | Package | What it is |
 |---|---|
 | [`fnirsi-protocol`](crates/fnirsi-protocol) | `no_std`, allocation-free wire format: frames, streaming decoder, registers, snapshot layout |
@@ -206,6 +208,20 @@ FNIRSI_PORT=/dev/ttyACM0 cargo test -p fnirsi-psu --test hardware -- --ignored
 The library crates build with Rust 1.88; the `fnirsi` binary needs 1.95 because of the
 workbench file parser. The hardware test is ignored by default. It never switches the output on and restores
 the setpoints it changes.
+
+## Disclaimer
+
+This is an independent, unofficial project. It is not affiliated with, endorsed by or
+supported by FNIRSI. FNIRSI, IPS3608 and DPS-150 are names of their respective owner
+and are used only to say which devices the software talks to.
+
+The protocol was worked out from public community notes and from observing a device;
+there is no vendor documentation behind it. Firmware revisions other than the ones in
+the support table may behave differently.
+
+The software switches real power. It comes without any warranty, as stated in the
+licenses. You are responsible for what is connected to the output and for the limits
+you set; do not rely on it as the only protection of a circuit, a battery or a person.
 
 ## License
 
