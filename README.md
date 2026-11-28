@@ -21,6 +21,23 @@ Unofficial: not affiliated with or endorsed by FNIRSI. See [Disclaimer](#disclai
 FNIRSI devices of other families (for example the FNB USB testers) use different
 protocols and are not covered.
 
+<!-- START doctoc generated TOC please keep comment here to allow auto update -->
+<!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
+
+- [Support status](#support-status)
+- [Usage](#usage)
+  - [Selecting devices](#selecting-devices)
+  - [Workbench file](#workbench-file)
+  - [Terminal UI](#terminal-ui)
+  - [Linux: access to the serial port](#linux-access-to-the-serial-port)
+- [Safety](#safety)
+  - [MCP](#mcp)
+- [Development](#development)
+- [Disclaimer](#disclaimer)
+- [License](#license)
+
+<!-- END doctoc -->
+
 ## Support status
 
 | | IPS3608 (hardware V1.1, firmware V1.3) | DPS-150 / DPS-150P |
