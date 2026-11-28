@@ -139,6 +139,8 @@ mod tests {
     /// The IPS3608 brightness round trip matches the levels measured on a real unit.
     #[test]
     fn ips3608_brightness_round_trip_matches_the_device() {
+        // Snapshot level (0xFF, offset 96) after writing levels 1..=14 to 0xD6, measured
+        // on an IPS3608 with hardware V1.1 and firmware V1.3 (issue #5).
         let measured = [0, 1, 2, 3, 4, 5, 7, 7, 8, 9, 10, 11, 12, 14];
         let reported: Vec<u8> = (1..=14)
             .map(|v| Model::Ips3608.reported_brightness(v))
@@ -146,6 +148,18 @@ mod tests {
 
         assert_eq!(reported, measured);
         assert_eq!(Model::Dps150.reported_brightness(10), 10);
+    }
+
+    /// The reported brightness is never above the written value, for every byte: the
+    /// fallback in [`Model::reported_brightness`] is unreachable.
+    #[test]
+    fn reported_brightness_never_exceeds_the_written_value() {
+        for value in u8::MIN..=u8::MAX {
+            assert!(
+                Model::Ips3608.reported_brightness(value) <= value,
+                "{value}"
+            );
+        }
     }
 
     /// Unknown names are kept and carry no rating.

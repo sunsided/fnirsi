@@ -1,8 +1,9 @@
 //! A simulated power supply that speaks the wire protocol.
 //!
 //! It stands in for hardware in tests and demos. It models the register map, the session
-//! rule (a closed session answers nothing) and a no-load output. It does not model
-//! protection trips, rounding or timing quirks of a real unit.
+//! rule (a closed session answers nothing), a no-load output and the brightness round trip
+//! of the IPS3608 ([`Model::reported_brightness`]). It does not model protection trips,
+//! other rounding or timing quirks of a real unit.
 
 use std::collections::VecDeque;
 use std::thread;
