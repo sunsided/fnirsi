@@ -1,0 +1,43 @@
+[package]
+name = "fnirsi-protocol-fuzz"
+description = "Fuzz targets for fnirsi-protocol"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+# A separate workspace: cargo-fuzz needs nightly, the main workspace builds on stable.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+fnirsi-protocol = { path = "../crates/fnirsi-protocol" }
+
+[[bin]]
+name = "decoder"
+path = "fuzz_targets/decoder.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "payloads"
+path = "fuzz_targets/payloads.rs"
+test = false
+doc = false
+bench = false
+
+# Copied from the root Cargo.toml: `workspace = true` does not reach a separate workspace.
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+missing_docs_in_private_items = "warn"
+mod_module_files = "deny"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
