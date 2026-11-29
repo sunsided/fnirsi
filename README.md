@@ -48,7 +48,11 @@ protocols and are not covered.
 | Identity and 139-byte snapshot | verified on hardware | from third-party documentation |
 | Setpoints, output on/off | verified on hardware, no load | not verified |
 | Protection thresholds, presets, brightness, volume | verified on hardware | not verified |
-| Behaviour under load, protection trips | not verified | not verified |
+| Protection trips without load (OVP, OTP), clearing | verified on hardware | not verified |
+| Behaviour under load (OCP, OPP, CC) | not verified | not verified |
+
+On firmware V1.9 the same unit was checked with reads, a full register dump and the
+hardware test (`tests/hardware.rs`); it behaves like V1.3 there.
 
 The protocol facts come from the hardware-verified notes of
 [mmgalushka/dps150](https://github.com/mmgalushka/dps150) (DPS-150, firmware V1.2) and
