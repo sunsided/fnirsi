@@ -35,15 +35,15 @@ pub struct Cli {
     pub json: bool,
 
     /// Refuse voltage setpoints above this many volts.
-    #[arg(long, global = true, value_name = "VOLTS")]
+    #[arg(long, global = true, value_name = "VOLTS", value_parser = limit)]
     pub max_voltage: Option<f32>,
 
     /// Refuse current setpoints above this many amperes.
-    #[arg(long, global = true, value_name = "AMPS")]
+    #[arg(long, global = true, value_name = "AMPS", value_parser = limit)]
     pub max_current: Option<f32>,
 
     /// Refuse an output power (voltage times current setpoint) above this many watts.
-    #[arg(long, global = true, value_name = "WATTS")]
+    #[arg(long, global = true, value_name = "WATTS", value_parser = limit)]
     pub max_power: Option<f32>,
 
     /// What to do.
@@ -255,6 +255,15 @@ pub struct SniffArgs {
     pub record: Option<PathBuf>,
 }
 
+/// Parses an operator limit: a finite number, zero or more.
+fn limit(text: &str) -> Result<f32, String> {
+    match text.parse::<f32>() {
+        Ok(value) if value.is_finite() && value >= 0.0 => Ok(value),
+        Ok(_) => Err("must be a finite number, zero or more".to_owned()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory;
@@ -294,6 +303,17 @@ mod tests {
         assert_eq!(implicit.bench, Some(PathBuf::from("from-FNIRSI_BENCH")));
         assert_eq!(implicit.port, None);
         assert_eq!(port_only.port.as_deref(), Some("sim"));
+    }
+
+    /// A limit that is not a finite number, zero or more, is refused.
+    #[test]
+    fn limits_must_be_meaningful() {
+        for bad in ["nan", "inf", "-1"] {
+            assert!(Cli::try_parse_from(["fnirsi", "--max-voltage", bad, "status"]).is_err());
+        }
+
+        let cli = Cli::try_parse_from(["fnirsi", "--max-current", "0.5", "status"]).expect("ok");
+        assert_eq!(cli.max_current, Some(0.5));
     }
 
     /// `set` needs at least one setpoint.

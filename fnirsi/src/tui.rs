@@ -191,9 +191,14 @@ impl Session<'_> {
                     psu.set_current(amps)
                 });
             }
-            Request::Output(index, on) => {
-                let what = if on { "output ON" } else { "output off" };
-                self.queue(index, what, move |psu| psu.set_output(on));
+            Request::Output(index, true) => {
+                self.queue(index, "output ON", |psu| psu.set_output(true));
+            }
+            // Off goes the emergency way, which is tried even while the device is offline.
+            Request::Output(index, false) => {
+                let device = &self.hub.devices()[index];
+                self.pending
+                    .push((format!("{}: output off", device.name), device.off()));
             }
             Request::Clear(index) => {
                 self.queue(

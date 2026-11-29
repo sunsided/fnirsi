@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use fnirsi_psu::{ControlPolicy, ProtectionLimits, Psu};
+use fnirsi_psu::{ControlPolicy, ProtectionUpdate, Psu};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
@@ -335,6 +335,29 @@ impl Server {
             _ => Err(format!("{} is not connected yet", device.name)),
         }
     }
+
+    /// Switches one output off the emergency way, which is tried even while the device is
+    /// marked offline, and renders the state if it can still be read.
+    async fn off(&self, device: Option<String>) -> Result<String, String> {
+        let hub = Arc::clone(&self.hub);
+        let name = tokio::task::spawn_blocking(move || {
+            let device = hub.find(device.as_deref())?;
+            hub::wait(&device.off())?;
+
+            Ok::<_, crate::Error>(device.name.clone())
+        })
+        .await
+        .map_err(|error| format!("device task failed: {error}"))?
+        .map_err(|error| error.to_string())?;
+
+        // The output is confirmed off; a device marked offline has no state to show.
+        Ok(self
+            .with_psu(Some(name.clone()), status)
+            .await
+            .unwrap_or_else(|_| {
+                json!({ "name": name, "output": { "enabled": false } }).to_string()
+            }))
+    }
 }
 
 /// Reads the state and renders it as the status object.
@@ -452,8 +475,12 @@ impl Server {
         &self,
         Parameters(args): Parameters<OutputArgs>,
     ) -> Result<String, String> {
-        self.with_psu(args.device, move |psu| {
-            psu.set_output(args.on)?;
+        if !args.on {
+            return self.off(args.device).await;
+        }
+
+        self.with_psu(args.device, |psu| {
+            psu.set_output(true)?;
             status(psu)
         })
         .await
@@ -461,20 +488,19 @@ impl Server {
 
     /// Changes protection thresholds.
     #[tool(
-        description = "Set protection thresholds (OVP, OCP, OPP, OTP, input under-voltage). Omitted thresholds are unchanged."
+        description = "Set protection thresholds (OVP, OCP, OPP, OTP, input under-voltage). Omitted thresholds are unchanged. OVP, OCP and OPP cannot be raised above this server's voltage, current and power limits; lowering is always allowed."
     )]
     async fn psu_set_protection(
         &self,
         Parameters(args): Parameters<ProtectionArgs>,
     ) -> Result<String, String> {
         self.with_psu(args.device, move |psu| {
-            let current = psu.state()?.protection;
-            psu.set_protection(ProtectionLimits {
-                over_voltage: args.ovp_v.unwrap_or(current.over_voltage),
-                over_current: args.ocp_a.unwrap_or(current.over_current),
-                over_power: args.opp_w.unwrap_or(current.over_power),
-                over_temperature: args.otp_c.unwrap_or(current.over_temperature),
-                under_voltage: args.lvp_v.unwrap_or(current.under_voltage),
+            psu.set_protection(ProtectionUpdate {
+                over_voltage: args.ovp_v,
+                over_current: args.ocp_a,
+                over_power: args.opp_w,
+                over_temperature: args.otp_c,
+                under_voltage: args.lvp_v,
             })?;
             status(psu)
         })
@@ -556,6 +582,92 @@ mod tests {
         assert!(!default.allow_output_on);
         assert_eq!((custom.max_voltage, custom.max_current), (12.0, 0.5));
         assert!(custom.allow_output_on);
+    }
+
+    /// Builds a current-thread runtime for calling the tools.
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime")
+    }
+
+    /// Switching one output off is sent even while the device is marked offline.
+    #[test]
+    fn single_off_reaches_an_offline_device() {
+        // The simulator is an IPS3608, so the model check keeps the worker offline.
+        let server = server("    model: DPS-150\n", false);
+        let off = |on| server.psu_set_output(Parameters(OutputArgs { device: None, on }));
+
+        runtime().block_on(async {
+            assert!(off(true).await.expect_err("offline").contains("offline"));
+            assert!(
+                off(false)
+                    .await
+                    .expect("off is sent")
+                    .contains("\"enabled\":false")
+            );
+        });
+    }
+
+    /// OVP, OCP and OPP cannot be raised above the client limits, but can be lowered.
+    #[test]
+    fn protection_cannot_be_raised_past_the_limits() {
+        let server = server("", false);
+        let protect = |ocp_a| {
+            server.psu_set_protection(Parameters(ProtectionArgs {
+                device: None,
+                ovp_v: None,
+                ocp_a: Some(ocp_a),
+                opp_w: None,
+                otp_c: None,
+                lvp_v: None,
+            }))
+        };
+
+        runtime().block_on(async {
+            assert!(protect(0.1).await.is_ok());
+            assert!(protect(0.4).await.is_ok());
+            assert!(
+                protect(2.0)
+                    .await
+                    .expect_err("above 0.5 A")
+                    .contains("exceeds")
+            );
+        });
+    }
+
+    /// The HTTP server refuses a foreign `Host` and any `Origin`, which stops DNS
+    /// rebinding and web pages. Both come from rmcp settings that an upgrade could change.
+    #[test]
+    fn http_refuses_foreign_host_and_any_origin() {
+        use std::io::{Read as _, Write as _};
+
+        let http = Http::start(server("", false), "127.0.0.1:0".parse().expect("address"))
+            .expect("starts");
+        let address = http
+            .url
+            .trim_start_matches("http://")
+            .trim_end_matches(HTTP_PATH)
+            .to_owned();
+        let status = |host: &str, origin: Option<&str>| {
+            let body = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}"#;
+            let origin = origin.map_or_else(String::new, |o| format!("Origin: {o}\r\n"));
+            let request = format!(
+                "POST {HTTP_PATH} HTTP/1.1\r\nHost: {host}\r\n{origin}Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let mut stream = std::net::TcpStream::connect(&address).expect("connects");
+            stream.write_all(request.as_bytes()).expect("sends");
+            let mut head = [0u8; 12];
+            stream.read_exact(&mut head).expect("answers");
+
+            String::from_utf8_lossy(&head[9..12]).into_owned()
+        };
+
+        assert_eq!(status("evil.example", None), "403");
+        assert_eq!(status(&address, Some("http://evil.example")), "403");
+        assert_eq!(status(&address, None), "200");
     }
 
     /// Tool calls are checked against the server's limits and name the device.

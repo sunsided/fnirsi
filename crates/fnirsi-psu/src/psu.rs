@@ -8,7 +8,7 @@ use fnirsi_protocol::{Measurements, ProtectionLimits, ProtectionState, Register,
 use crate::capabilities::Capabilities;
 use crate::error::{Error, Parameter, ProtocolError};
 use crate::model::Model;
-use crate::policy::{self, Action, ControlPolicy};
+use crate::policy::{self, Action, ControlPolicy, protection_values};
 use crate::session::{Incoming, Session, Timing};
 
 use crate::state::{self, DeviceInfo, Event};
@@ -24,6 +24,35 @@ pub struct Config {
     pub policy: ControlPolicy,
     /// Delays to respect on the wire.
     pub timing: Timing,
+}
+
+/// Protection thresholds to change with [`Psu::set_protection`]. `None` keeps one as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ProtectionUpdate {
+    /// New over-voltage threshold in volts.
+    pub over_voltage: Option<f32>,
+    /// New over-current threshold in amperes.
+    pub over_current: Option<f32>,
+    /// New over-power threshold in watts.
+    pub over_power: Option<f32>,
+    /// New over-temperature threshold in degrees Celsius.
+    pub over_temperature: Option<f32>,
+    /// New input under-voltage threshold in volts.
+    pub under_voltage: Option<f32>,
+}
+
+impl ProtectionUpdate {
+    /// Returns `current` with the thresholds of this update put in.
+    #[must_use]
+    pub fn applied_to(&self, current: &ProtectionLimits) -> ProtectionLimits {
+        ProtectionLimits {
+            over_voltage: self.over_voltage.unwrap_or(current.over_voltage),
+            over_current: self.over_current.unwrap_or(current.over_current),
+            over_power: self.over_power.unwrap_or(current.over_power),
+            over_temperature: self.over_temperature.unwrap_or(current.over_temperature),
+            under_voltage: self.under_voltage.unwrap_or(current.under_voltage),
+        }
+    }
 }
 
 /// A connected power supply.
@@ -348,8 +377,8 @@ impl<T: Transport> Psu<T> {
         verify(Parameter::Current, Some(current), restored.set_current)
     }
 
-    /// Sets the protection thresholds of the active preset. Only thresholds that differ are
-    /// written.
+    /// Changes the given protection thresholds of the active preset. Thresholds left out
+    /// stay as the fresh state reports them; only thresholds that differ are written.
     ///
     /// The IPS3608 keeps protection thresholds per preset (M1 to M6); a write changes the
     /// active one and leaves the others alone. The others cannot be read.
@@ -357,8 +386,9 @@ impl<T: Transport> Psu<T> {
     /// # Errors
     ///
     /// Same as [`Psu::set_setpoints`].
-    pub fn set_protection(&mut self, thresholds: ProtectionLimits) -> Result<(), Error> {
+    pub fn set_protection(&mut self, update: ProtectionUpdate) -> Result<(), Error> {
         let before = self.state()?;
+        let thresholds = update.applied_to(&before.protection);
         let action = Action::Protection(thresholds);
         policy::validate(&action, &self.capabilities, &self.policy, &before)?;
         let wanted = protection_values(&thresholds);
@@ -545,7 +575,6 @@ fn read_info<T: Transport>(session: &mut Session<T>) -> Result<DeviceInfo, Error
     })
 }
 
-/// Reads and parses the snapshot register.
 /// Reads the snapshot and, where the model's snapshot reports a nominal input voltage,
 /// replaces it with the measured one from the input voltage register.
 fn read_state<T: Transport>(session: &mut Session<T>, model: &Model) -> Result<Snapshot, Error> {
@@ -562,40 +591,13 @@ fn read_state<T: Transport>(session: &mut Session<T>, model: &Model) -> Result<S
 }
 
 /// Reads and parses the snapshot register.
-fn read_snapshot<T: Transport>(session: &mut Session<T>) -> Result<Snapshot, Error> {
+pub(crate) fn read_snapshot<T: Transport>(session: &mut Session<T>) -> Result<Snapshot, Error> {
     let register = u8::from(Register::Snapshot);
     let payload = session.request(register)?;
     let snapshot =
         Snapshot::parse(&payload).map_err(|source| ProtocolError::Payload { register, source })?;
 
     Ok(snapshot)
-}
-
-/// Lists the protection thresholds with their registers, in register order.
-fn protection_values(limits: &ProtectionLimits) -> [(Register, Parameter, f32); 5] {
-    [
-        (
-            Register::OverVoltage,
-            Parameter::OverVoltage,
-            limits.over_voltage,
-        ),
-        (
-            Register::OverCurrent,
-            Parameter::OverCurrent,
-            limits.over_current,
-        ),
-        (Register::OverPower, Parameter::OverPower, limits.over_power),
-        (
-            Register::OverTemperature,
-            Parameter::OverTemperature,
-            limits.over_temperature,
-        ),
-        (
-            Register::UnderVoltage,
-            Parameter::UnderVoltage,
-            limits.under_voltage,
-        ),
-    ]
 }
 
 /// Checks that the device reports exactly zero, without the usual read-back tolerance.
@@ -613,10 +615,10 @@ fn require_zero(parameter: Parameter, actual: f32) -> Result<(), Error> {
 }
 
 /// Compares a written value with what the device reports. `None` means nothing was
-/// written, which always passes.
+/// written, which always passes. A NaN read-back never matches.
 fn verify(parameter: Parameter, expected: Option<f32>, actual: f32) -> Result<(), Error> {
     match expected {
-        Some(expected) if (expected - actual).abs() > parameter.tolerance() => {
+        Some(expected) if actual.is_nan() || (expected - actual).abs() > parameter.tolerance() => {
             Err(Error::ReadbackMismatch {
                 parameter,
                 expected,
@@ -624,5 +626,21 @@ fn verify(parameter: Parameter, expected: Option<f32>, actual: f32) -> Result<()
             })
         }
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A NaN read-back is a mismatch, not a confirmation.
+    #[test]
+    fn verify_refuses_nan_read_back() {
+        assert!(verify(Parameter::Voltage, Some(5.0), 5.0).is_ok());
+        assert!(verify(Parameter::Voltage, None, f32::NAN).is_ok());
+        assert!(matches!(
+            verify(Parameter::Voltage, Some(5.0), f32::NAN),
+            Err(Error::ReadbackMismatch { .. })
+        ));
     }
 }

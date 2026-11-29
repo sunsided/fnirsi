@@ -264,6 +264,8 @@ Tools: `psu_list_devices`, `psu_get_info`, `psu_get_state`, `psu_set_voltage`,
 
 - A limit set with `--max-*` or in the workbench file applies to MCP clients as well.
   Where the operator set none, the server allows 5.5 V, 0.5 A and 2.5 W.
+- No frontend raises the OVP, OCP or OPP threshold above the voltage, current or power
+  limit in force; lowering a threshold is always allowed.
 - The client can switch an output on only with `--allow-output-on`
   (`--mcp-allow-output-on` for the UI). Switching off always works.
 - The HTTP server has no authentication. It binds to loopback addresses only and

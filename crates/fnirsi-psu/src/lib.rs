@@ -63,7 +63,7 @@ pub use fnirsi_protocol::{
 };
 pub use model::Model;
 pub use policy::{Action, ControlPolicy};
-pub use psu::{Config, Psu};
+pub use psu::{Config, ProtectionUpdate, Psu};
 pub use session::Timing;
 pub use state::{DeviceInfo, Event};
 pub use transport::{Transport, TransportError};

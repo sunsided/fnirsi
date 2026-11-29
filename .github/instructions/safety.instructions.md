@@ -15,6 +15,8 @@ The supplies drive real loads. A review of these files checks the write path fir
   waits on any of them; keep it that way.
 - Values outside the limits are refused with an error, never clamped or rounded into range.
   NaN, infinite and negative values are invalid.
+- OVP, OCP and OPP are the backstop behind the voltage, current and power limits: they may
+  be lowered, but not raised above the policy limit (`policy::check_protection`).
 - Only setpoints that change are checked against the limits. The power product is checked
   while the output is on and when it is switched on, never with the output off.
 - Switching on is refused when a protection has tripped or the policy forbids it. Frontends
@@ -39,6 +41,9 @@ The supplies drive real loads. A review of these files checks the write path fir
   which disagree with the snapshot on the IPS3608 (issue #5).
 - The MCP HTTP server binds loopback only and refuses foreign `Host` and any `Origin`
   header. MCP clients get the conservative default limits unless the operator set limits.
+- A single output off from a frontend goes through `Device::off`, not a queued job, so it
+  is sent while the device is marked offline and runs before jobs queued ahead of it.
+- A NaN policy limit allows nothing (`policy::lower`); `f32::min` alone would ignore it.
 - A device pinned by serial number or device address is never replaced by another attached
   device, and two devices matching the same pin are refused rather than guessed.
 - Behaviour changes here come with a simulator test in `crates/fnirsi-psu/tests/it/` or the

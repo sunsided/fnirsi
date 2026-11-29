@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use fnirsi_psu::policy::{self, Action};
-use fnirsi_psu::{ControlPolicy, ProtectionLimits, Psu, Timing, emergency};
+use fnirsi_psu::{ControlPolicy, ProtectionUpdate, Psu, Timing, emergency};
 use serde_json::json;
 
 use crate::bench::Setpoints;
@@ -108,15 +108,13 @@ pub fn protect(psu: &mut Psu<Link>, json: bool, args: &ProtectArgs) -> Result<()
         );
     }
 
-    let current = psu.state()?.protection;
-    let thresholds = ProtectionLimits {
-        over_voltage: args.ovp.unwrap_or(current.over_voltage),
-        over_current: args.ocp.unwrap_or(current.over_current),
-        over_power: args.opp.unwrap_or(current.over_power),
-        over_temperature: args.otp.unwrap_or(current.over_temperature),
-        under_voltage: args.lvp.unwrap_or(current.under_voltage),
-    };
-    psu.set_protection(thresholds)?;
+    psu.set_protection(ProtectionUpdate {
+        over_voltage: args.ovp,
+        over_current: args.ocp,
+        over_power: args.opp,
+        over_temperature: args.otp,
+        under_voltage: args.lvp,
+    })?;
 
     status(psu, json)
 }
