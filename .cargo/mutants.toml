@@ -24,7 +24,7 @@ exclude_re = [
   'replace < with <= in Psu<T>::set_setpoints',
   # Output only: these print to stdout or stderr and change no state.
   'replace (info|status|watch) -> Result<\(\)> with Ok\(\(\)\)',
-  ' in watch$',
+  'fnirsi/src/commands\.rs:.* in watch$',
   'replace && with \|\| in protect$',
   'replace print -> io::Result<\(\)> with Ok\(\(\)\)',
   # Real serial ports only: the tests run without hardware.

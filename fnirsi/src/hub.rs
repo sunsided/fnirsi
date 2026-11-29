@@ -464,8 +464,13 @@ pub mod tests {
                 .collect(),
         );
 
+        let deadline = Instant::now() + Duration::from_secs(10);
+
         for device in hub.devices() {
-            wait(&device.request(ControlPolicy::default(), |_| Ok(()))).expect("online");
+            while device.status().reach != Reach::Online {
+                assert!(Instant::now() < deadline, "{} comes online", device.name);
+                thread::sleep(Duration::from_millis(10));
+            }
         }
 
         hub

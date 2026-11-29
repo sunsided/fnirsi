@@ -342,15 +342,21 @@ mod tests {
         assert!(text.contains("b: z: device worker has stopped"), "{text}");
     }
 
-    /// A success message stays for [`MESSAGE_TIME`], not shorter.
+    /// A success message stays until [`MESSAGE_TIME`] has passed, and then goes away.
     #[test]
-    fn success_message_stays_for_a_while() {
+    fn success_message_stays_for_its_time_only() {
         let hub = hub();
         let mut session = session(&hub);
+        let shown = Instant::now();
         session.show("done".to_owned());
         session.collect_replies();
 
         assert_eq!(session.view.message, Some(("done".to_owned(), false)));
+        assert!(session.success_until >= shown + MESSAGE_TIME);
+
+        session.success_until = Instant::now();
+        session.collect_replies();
+        assert_eq!(session.view.message, None);
     }
 
     /// The history takes one sample per [`SAMPLE`] period, however often the screen

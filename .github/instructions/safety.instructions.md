@@ -22,8 +22,8 @@ The supplies drive real loads. A review of these files checks the write path fir
 - Switching on is refused when a protection has tripped or the policy forbids it. Frontends
   that switch on ask for confirmation (TUI) or need an explicit flag (`--allow-output-on`,
   `--mcp-allow-output-on`). The TUI asks once, or twice if a protection tripped since the
-  output was last on: the usual `ConfirmOn`, then `ConfirmOnAfterTrip` naming the trip. A
-  0 V clear pulse must not count as the output having been on (`Panel::update`).
+  output was last on above 0 V: the usual `ConfirmOn`, then `ConfirmOnAfterTrip` naming the
+  trip. A 0 V clear pulse does not count as the output having been on (`Panel::update`).
 - `Psu::clear_protection` is the only write that switches the output on without the
   output-on checks. It pulses only after the setpoints read back as exactly 0 V / 0 A,
   restores them only once the output reads off, and is not offered over MCP. Flag any change
