@@ -199,13 +199,31 @@ fn clears_a_trip_with_the_output_off() {
         .iter()
         .position(|(register, payload)| *register == output && payload == &[1])
         .expect("the output was pulsed");
-    let zeroed = writes[..on]
+    let zeroed_before_on = writes[..on]
         .iter()
-        .rposition(|(register, payload)| *register == voltage && payload == &0.0f32.to_le_bytes())
-        .expect("the voltage was zeroed first");
+        .any(|(register, payload)| *register == voltage && payload == &0.0f32.to_le_bytes());
 
-    assert!(zeroed < on);
-    assert_eq!(writes[on + 1], (output, vec![0]));
+    assert!(zeroed_before_on, "the voltage is zeroed before the pulse");
+    assert_eq!(writes.get(on + 1), Some(&(output, vec![0])));
+}
+
+/// A trip whose cause persists is reported, with the output off and the setpoints back.
+#[test]
+fn reports_a_trip_that_persists() {
+    let mut simulator = tripped().with_sticky_trips();
+    let result = connect(&mut simulator).clear_protection();
+    let state = simulator.snapshot();
+
+    assert!(
+        matches!(
+            result,
+            Err(Error::DeviceProtection(ProtectionState::OverVoltage))
+        ),
+        "{result:?}"
+    );
+    assert!(!state.output);
+    assert_close(state.set_voltage, 5.0);
+    assert_close(state.set_current, 0.1);
 }
 
 /// Without a trip there is nothing to do and nothing is written.

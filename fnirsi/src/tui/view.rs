@@ -155,11 +155,15 @@ impl Panel {
     }
 
     /// Takes over what the worker published and remembers a trip until the output is on.
+    ///
+    /// Only an output that is on with a voltage setpoint above zero counts as switched on.
+    /// Clearing a trip pulses the output at 0 V, and a poll during that pulse must not
+    /// count as the operator having switched on.
     pub fn update(&mut self, status: Status) {
         if let Some(state) = status.state {
             if state.protection_state != ProtectionState::Normal {
                 self.last_trip = Some(state.protection_state);
-            } else if state.output {
+            } else if state.output && state.set_voltage > 0.0 {
                 self.last_trip = None;
             }
         }
@@ -526,7 +530,18 @@ pub mod tests {
             "the second dialog can be declined"
         );
 
-        status.state.as_mut().expect("online").output = true;
+        let pulse = status.state.as_mut().expect("online");
+        pulse.output = true;
+        pulse.set_voltage = 0.0;
+        view.panels[0].update(status.clone());
+        assert_eq!(
+            press(&mut view, "oy"),
+            None,
+            "a 0 V clear pulse is not switching on"
+        );
+        view.input = Input::Idle;
+
+        status.state.as_mut().expect("online").set_voltage = 5.0;
         view.panels[0].update(status.clone());
         status.state.as_mut().expect("online").output = false;
         view.panels[0].update(status);

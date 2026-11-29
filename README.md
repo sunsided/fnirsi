@@ -84,7 +84,7 @@ fnirsi protect --ocp 0.5                change protection thresholds
 fnirsi preset list | set 1 -v 5 -c 1    presets M1..M6
 fnirsi brightness 10                    display brightness
 fnirsi volume 4                         beeper volume (0 is silent)
-fnirsi clear                            clear a tripped protection; the output stays off
+fnirsi clear                            clear a tripped protection (pulses the output at 0 V)
 fnirsi watch [--interval 0.5] [--json]  measurements until Ctrl-C
 fnirsi sniff [--record FILE]            log raw frames (reads only)
 fnirsi off                              switch every selected output off
@@ -177,7 +177,7 @@ is in the style of a bench supply front panel; it is not a copy of the device sc
 | `Tab`, `←` `→`, `1`..`9` | select a device |
 | `v`, `c` | edit the voltage or current setpoint: starts from the current value; `↑` `↓` and `PgUp` `PgDn` step it, typing replaces it, `Enter` applies |
 | `o` | switch the output; switching on shows what would be switched on and asks for `Enter` or `y`, and asks a second time if a protection tripped since the output was last on |
-| `r` | clear a tripped protection; the output stays off |
+| `r` | clear a tripped protection: the output is pulsed at 0 V and left off |
 | `m` | choose a preset with `↑` `↓` or `1`..`6`, `Enter` loads it into the setpoints |
 | `Esc` | cancel a dialog |
 | `Space` or `x` | **all off**: switch every output off, in any mode |
@@ -225,11 +225,16 @@ rule also matches other devices built on it.
   `fnirsi off` cannot open the same port and fails for that device: use the all-off of
   the running program (`Space`, or the `psu_all_off` tool).
 - `output on` is refused while a protection has tripped. `fnirsi clear` (or `r` in the
-  terminal UI) clears the trip and leaves the output off: it sets 0 V / 0 A, switches the
-  output on and off, which is what clears the latch, and restores the setpoints. The output
-  is only switched once the setpoints read back as zero. On the device, RUN/STOP clears
-  a trip and switches the output on in the same press; selecting a preset clears it and
-  leaves the output off.
+  terminal UI) clears the trip and leaves the output off. It sets 0 V / 0 A, switches the
+  output on and off again (that switch is what clears the latch), and restores the
+  setpoints. The output is only switched once the setpoints read back as exactly zero, and
+  the setpoints are only restored once the output reads off. With a load connected, the
+  load sees the output on at 0 V for a fraction of a second. If the cause persists, as
+  with a supply that is still too hot, the trip latches again and the command fails.
+- On the IPS3608 front panel (hardware V1.1, firmware V1.3), RUN/STOP clears a trip and
+  switches the output on in the same press. Selecting another preset on the panel also
+  clears it and leaves the output off. That is the panel's preset selection; `fnirsi`'s
+  preset recall (`m`) writes the preset's values as setpoints instead.
 - An unrecognised model is read only.
 - There is no raw register write, and the firmware and baud commands are never sent.
 

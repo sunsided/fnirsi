@@ -710,7 +710,7 @@ fn footer_line(view: &View) -> Line<'_> {
         }
         Input::ConfirmOnAfterTrip(trip) => Line::from(Span::styled(
             format!(
-                " {} tripped on \"{name}\" earlier. Switch ON anyway?  Enter/y yes · any other key no",
+                " {} tripped on \"{name}\": switch ON anyway?  Enter/y yes · other key no",
                 trip_name(*trip)
             ),
             prompt.fg(Color::Red),
@@ -823,7 +823,14 @@ mod tests {
             text.contains("OVP tripped since the output was last on"),
             "{text}"
         );
-        assert!(text.contains("OVP tripped on \"psu1\" earlier"), "{text}");
+        assert!(
+            text.contains("OVP tripped on \"psu1\": switch ON anyway?"),
+            "{text}"
+        );
+        assert!(
+            text.contains("other key no"),
+            "the cancel hint fits 80 columns: {text}"
+        );
     }
 
     /// The key hints fit an 80-column terminal, the stop key included.

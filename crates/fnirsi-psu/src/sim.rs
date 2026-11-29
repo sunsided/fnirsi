@@ -52,6 +52,9 @@ pub struct Simulator {
     telemetry_period: Option<Duration>,
     /// When telemetry was last pushed.
     last_push: Instant,
+    /// Whether a latched trip survives switching the output on, as an over-temperature
+    /// trip does while the device is still hot.
+    sticky_trips: bool,
     /// Injected misbehaviour.
     pub faults: Faults,
 }
@@ -77,6 +80,7 @@ impl Simulator {
             writes: Vec::new(),
             telemetry_period: None,
             last_push: Instant::now(),
+            sticky_trips: false,
             faults: Faults::default(),
         };
         let floats: [(Register, f32); 20] = [
@@ -116,6 +120,14 @@ impl Simulator {
     #[must_use]
     pub const fn with_telemetry(mut self, period: Duration) -> Self {
         self.telemetry_period = Some(period);
+        self
+    }
+
+    /// Keeps a latched protection trip when the output is switched on, as if its cause
+    /// persisted. By default, switching on clears a trip, as on the real devices.
+    #[must_use]
+    pub const fn with_sticky_trips(mut self) -> Self {
+        self.sticky_trips = true;
         self
     }
 
@@ -207,7 +219,7 @@ impl Simulator {
             return;
         }
 
-        if register == u8::from(Register::Output) && payload == [1] {
+        if register == u8::from(Register::Output) && payload == [1] && !self.sticky_trips {
             // Like the real devices: switching on is what clears a latched trip.
             self.store(Register::ProtectionState.into(), &[0]);
         }
