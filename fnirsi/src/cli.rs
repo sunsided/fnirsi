@@ -218,7 +218,7 @@ pub struct ProtectArgs {
     #[arg(long)]
     pub otp: Option<f32>,
 
-    /// Input under-voltage threshold in volts.
+    /// Input under-voltage threshold in volts. Stored but not enforced by the IPS3608.
     #[arg(long)]
     pub lvp: Option<f32>,
 }

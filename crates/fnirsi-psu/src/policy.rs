@@ -89,6 +89,8 @@ pub enum Action {
 ///   stays within the power limit. With the output off the product is not checked.
 /// - Protection thresholds that change stay within the bounds the device reports.
 /// - The output is switched on only if the policy allows it and no protection has tripped.
+/// - Storing a preset is refused while the output is on if, on this model, it changes the
+///   enforced protection thresholds.
 /// - Clearing a latched trip is allowed for any recognised model: it never puts more than
 ///   0 V on the output.
 ///
@@ -130,7 +132,8 @@ pub fn validate(
         } => {
             check_slot(slot)?;
             check(Parameter::Voltage, voltage, limits.voltage)?;
-            check(Parameter::Current, current, limits.current)
+            check(Parameter::Current, current, limits.current)?;
+            check_preset_output(capabilities, state)
         }
         Action::Brightness(value) => check_level(
             Parameter::Brightness,
@@ -218,6 +221,15 @@ fn check(parameter: Parameter, requested: f32, maximum: f32) -> Result<(), Error
             requested,
             maximum,
         });
+    }
+
+    Ok(())
+}
+
+/// Refuses storing a preset on a live output where that swaps the enforced protection.
+fn check_preset_output(capabilities: &Capabilities, state: &Snapshot) -> Result<(), Error> {
+    if capabilities.preset_selects_protection && state.output {
+        return Err(Error::PresetWhileOutputOn);
     }
 
     Ok(())

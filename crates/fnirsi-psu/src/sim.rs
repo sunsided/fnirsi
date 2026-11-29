@@ -177,6 +177,20 @@ impl Simulator {
         }
     }
 
+    /// Returns the snapshot payload as the device sends it.
+    ///
+    /// Like the real IPS3608, its snapshot reports a nominal 48 V input; the input voltage
+    /// register holds the measured value.
+    fn snapshot_payload(&self) -> Vec<u8> {
+        let mut payload = self.image[..Snapshot::LEN].to_vec();
+
+        if Model::from_name(&self.model).snapshot_input_is_nominal() {
+            payload[..4].copy_from_slice(&48.0f32.to_le_bytes());
+        }
+
+        payload
+    }
+
     /// Queues the value of `register`, behind a telemetry frame if that fault is set.
     fn reply(&mut self, register: u8) {
         if self.faults.telemetry_before_reply {
@@ -192,6 +206,7 @@ impl Simulator {
             Ok(Register::Model) => self.model.clone().into_bytes(),
             Ok(Register::HardwareVersion) => b"V1.1".to_vec(),
             Ok(Register::FirmwareVersion) => b"V1.3".to_vec(),
+            Ok(Register::Snapshot) => self.snapshot_payload(),
             _ => match span(register) {
                 Some((offset, len)) => self.image[offset..offset + len].to_vec(),
                 None => return,

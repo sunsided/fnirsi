@@ -120,6 +120,34 @@ impl Model {
         self.reported_level(value)
     }
 
+    /// Tells whether storing a preset also makes it the preset whose protection thresholds
+    /// the device enforces.
+    ///
+    /// True for the IPS3608 (firmware V1.3 and V1.9, see the [firmware notes](https://github.com/sunsided/fnirsi/blob/main/docs/ips3608-firmware.md)).
+    /// Such a write swaps the enforced limits without any visible change to the setpoints.
+    #[must_use]
+    pub const fn preset_write_selects_protection(&self) -> bool {
+        matches!(self, Self::Ips3608)
+    }
+
+    /// Tells whether the snapshot reports a nominal input voltage instead of a measurement.
+    ///
+    /// The IPS3608 reports a constant 48 V in the snapshot; a single read of the input
+    /// voltage register returns the measured value.
+    #[must_use]
+    pub const fn snapshot_input_is_nominal(&self) -> bool {
+        matches!(self, Self::Ips3608)
+    }
+
+    /// Tells whether the device is known to ignore its input under-voltage threshold.
+    ///
+    /// The IPS3608 firmware (V1.3 and V1.9) stores and reports the threshold but never
+    /// compares it, so it never trips. Unknown for the other models.
+    #[must_use]
+    pub const fn ignores_under_voltage_threshold(&self) -> bool {
+        matches!(self, Self::Ips3608)
+    }
+
     /// Returns the accepted volume register values, or `None` for an unknown model.
     ///
     /// The IPS3608 accepts 0 (silent) to 14. The DPS-150 range is taken from the protocol

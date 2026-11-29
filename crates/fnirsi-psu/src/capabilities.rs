@@ -34,6 +34,9 @@ pub struct Capabilities {
     pub volume: Option<RangeInclusive<u8>>,
     /// Whether the model is recognised and may therefore be written to.
     pub writable: bool,
+    /// Whether storing a preset changes the enforced protection thresholds, which is why
+    /// it is refused while the output is on.
+    pub preset_selects_protection: bool,
 }
 
 impl Capabilities {
@@ -56,6 +59,7 @@ impl Capabilities {
             brightness: model.brightness_range(),
             volume: model.volume_range(),
             writable: rating.is_some(),
+            preset_selects_protection: model.preset_write_selects_protection(),
         }
     }
 }
