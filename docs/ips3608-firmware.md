@@ -43,6 +43,12 @@ All addresses are V1.3 unless noted. Three points were compared in V1.9 and are 
 there, at other addresses: the off-by-one in `0xD1`–`0xD4` reads, the −0.2 V offset of
 `0xE2`, and the 35 / 30 °C fan thresholds. The rest was read in V1.3 only.
 
+The tested unit was later updated to V1.9 and kept its settings. On it, a single read of
+`0xD1` with M1 active returned 30.0 V, which is M2's OVP (M1's is 33 V), and `0xE2` read
+46.10 V against 46.30 V from `0xC0`. That confirms the off-by-one and the offset on the
+hardware. The snapshot still reports a 48.0 V input, and the library's hardware test
+passes.
+
 ### Register reads
 
 - **Snapshot input voltage is a constant.** The snapshot builder writes the float 48.0
