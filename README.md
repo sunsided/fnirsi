@@ -12,6 +12,8 @@ IPS3608 / DPS-150 serial protocol over USB.
 
 Unofficial: not affiliated with or endorsed by FNIRSI. See [Disclaimer](#disclaimer).
 
+![The fnirsi terminal UI with two simulated supplies, one output on](https://raw.githubusercontent.com/sunsided/fnirsi/main/docs/tui.png)
+
 | Package | Version | What it is |
 |---|---|---|
 | [`fnirsi-protocol`](https://github.com/sunsided/fnirsi/tree/main/crates/fnirsi-protocol) | [![crates.io](https://img.shields.io/crates/v/fnirsi-protocol.svg)](https://crates.io/crates/fnirsi-protocol) | `no_std`, allocation-free wire format: frames, streaming decoder, registers, snapshot layout |
