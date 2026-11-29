@@ -232,9 +232,17 @@ pub fn bench_check(targets: &[Target], json: bool) -> Result<()> {
 
     for target in targets {
         let serial = target.serial.as_deref().unwrap_or("-");
+        let address = target
+            .address
+            .map_or_else(|| "-".to_owned(), |a| a.to_string());
         let port = target.port.as_deref().unwrap_or("MISSING");
-        let _ = writeln!(text, "{}\t{serial}\t{port}", target.name);
-        entries.push(json!({ "device": target.name, "serial": serial, "port": target.port }));
+        let _ = writeln!(text, "{}\t{serial}\t{address}\t{port}", target.name);
+        entries.push(json!({
+            "device": target.name,
+            "serial": target.serial,
+            "address": target.address,
+            "port": target.port,
+        }));
     }
 
     output::print(json, &json!({ "devices": entries }), text.trim_end())?;

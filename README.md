@@ -117,7 +117,8 @@ two units.
 ### Workbench file
 
 A workbench file names the supplies of a bench in [NOVA](https://crates.io/crates/novafile)
-text and pins each to a serial number. It is checked against
+text and pins each to a USB serial number, a device address, or both. It is checked
+against
 [`fnirsi/schema/workbench.novs`](https://github.com/sunsided/fnirsi/blob/main/fnirsi/schema/workbench.novs), which is built into the
 binary. See [`fnirsi/examples/workbench.nova`](https://github.com/sunsided/fnirsi/blob/main/fnirsi/examples/workbench.nova).
 
@@ -127,6 +128,7 @@ binary. See [`fnirsi/examples/workbench.nova`](https://github.com/sunsided/fnirs
 devices:
   - name: logic
     serial: "0123456789AB"      # quote it: digits alone would be a number
+    address: 1                  # optional with a serial; checked after connecting
     model: IPS3608              # optional; another model is refused before any write
     limits:                     # optional operator limits
       max_voltage: 5.5
@@ -134,7 +136,23 @@ devices:
     setpoints:                  # optional; written by `bench apply`
       voltage: 3.3
       current: 0.2
+  - name: motor
+    address: 2                  # pinned by the front-panel device address only
 ```
+
+Each entry needs a `serial`, an `address` (System settings, Device Address on the front
+panel), or both:
+
+- **Serial** is read from the USB descriptors, without talking to the device.
+- **Address** is part of the device state. An entry with an address but no serial is
+  found by opening a session on every attached supply and reading its address. A port
+  that another program holds cannot be asked; if the address is then not found, the
+  error names that port. Two supplies with the same address are refused.
+- **Both**: the serial finds the port, and a different address is refused before
+  anything is written.
+
+Serial numbers come from the factory. An address is a setting that anyone can change on
+the panel, so give every supply on the bench its own.
 
 - `fnirsi --bench FILE bench check` validates the file and shows which devices are
   attached.
@@ -161,7 +179,8 @@ is in the style of a bench supply front panel; it is not a copy of the device sc
 | `q`, `Ctrl-C` | quit; outputs stay as they are |
 
 Each device has its own worker, so one that stops answering does not block the keys or
-the other devices. A lost device is retried, by serial number where it is pinned.
+the other devices. A lost device is retried, by serial number or address where it is
+pinned.
 
 `--json` prints one JSON object on stdout (one per line for `watch`). Diagnostics go to
 stderr.

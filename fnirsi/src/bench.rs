@@ -1,8 +1,13 @@
 //! The workbench file: which power supplies belong to a bench and how they are limited.
 //!
 //! The file is NOVA text, checked against the schema in `schema/workbench.novs`. Every
-//! device is pinned by its USB serial number, so a name always means the same unit, no
-//! matter which port it is plugged into or in which order the ports enumerate.
+//! device is pinned by its USB serial number, by the device address set on its front
+//! panel, or by both, so a name always means the same unit, no matter which port it is
+//! plugged into or in which order the ports enumerate.
+//!
+//! With a serial, the address is only a check after connecting: the serial alone picks
+//! the port, and that port is not asked for its address. Ambiguity between supplies that
+//! report the same address is therefore detected for entries without a serial only.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -17,7 +22,8 @@ pub const SCHEMA: &str = include_str!("../schema/workbench.novs");
 /// A parsed and checked workbench file.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Bench {
-    /// The devices of the bench, in file order. Never empty; names and serials are unique.
+    /// The devices of the bench, in file order. Never empty; names, serials and addresses
+    /// are unique, and every entry has a serial or an address.
     pub devices: Vec<Entry>,
 }
 
@@ -26,8 +32,10 @@ pub struct Bench {
 pub struct Entry {
     /// Name the device is addressed by.
     pub name: String,
-    /// USB serial number the device is pinned to.
-    pub serial: String,
+    /// USB serial number the device is pinned to. `None` if it is pinned by address only.
+    pub serial: Option<String>,
+    /// Device address set on the front panel. `None` if it is pinned by serial only.
+    pub address: Option<u8>,
     /// Expected content of the model register. `None` accepts any model.
     pub model: Option<String>,
     /// Operator limits. Absent limits do not restrict.
@@ -79,8 +87,9 @@ impl Bench {
     ///
     /// # Errors
     ///
-    /// Fails if the text is not valid NOVA, does not conform to the schema, or names a
-    /// device or a serial number twice.
+    /// Fails if the text is not valid NOVA, does not conform to the schema, names a device,
+    /// a serial number or an address twice, or has an entry with neither serial nor
+    /// address.
     pub fn parse(text: &str) -> Result<Self> {
         let schema = novafile::schema::parse_schema(SCHEMA)
             .map_err(|error| format!("built-in schema is broken: {error}"))?;
@@ -109,20 +118,37 @@ impl Bench {
             })
     }
 
-    /// Checks that no name and no serial number occurs twice.
+    /// Checks that every entry is pinned and that no name, serial number or address
+    /// occurs twice.
     ///
-    /// Two entries with one serial would make two names drive the same output.
+    /// Two entries with one serial or one address would make two names drive the same
+    /// output.
     fn check_unique(&self) -> Result<()> {
         let mut names = HashSet::new();
         let mut serials = HashSet::new();
+        let mut addresses = HashSet::new();
 
         for entry in &self.devices {
             if !names.insert(entry.name.as_str()) {
                 return Err(format!("device name \"{}\" is used twice", entry.name).into());
             }
 
-            if !serials.insert(entry.serial.as_str()) {
-                return Err(format!("serial \"{}\" is used twice", entry.serial).into());
+            if entry.serial.is_none() && entry.address.is_none() {
+                return Err(
+                    format!("device \"{}\" needs a serial or an address", entry.name).into(),
+                );
+            }
+
+            if let Some(serial) = &entry.serial
+                && !serials.insert(serial.as_str())
+            {
+                return Err(format!("serial \"{serial}\" is used twice").into());
+            }
+
+            if let Some(address) = entry.address
+                && !addresses.insert(address)
+            {
+                return Err(format!("address {address} is used twice").into());
             }
         }
 
@@ -141,7 +167,8 @@ mod tests {
 
         assert_eq!(bench.devices.len(), 2);
         assert_eq!(bench.devices[0].name, "logic");
-        assert_eq!(bench.devices[0].serial, "0123456789AB");
+        assert_eq!(bench.devices[0].serial.as_deref(), Some("0123456789AB"));
+        assert_eq!(bench.devices[0].address, Some(1));
         assert_eq!(bench.devices[0].model.as_deref(), Some("IPS3608"));
         assert_eq!(bench.devices[0].limits.max_voltage, Some(5.5));
         assert_eq!(bench.devices[0].setpoints.current, Some(0.2));
@@ -156,12 +183,25 @@ mod tests {
             .to_string()
     }
 
-    /// A device without a serial number is rejected: pinning is mandatory.
+    /// A device with neither serial nor address is rejected: pinning is mandatory.
     #[test]
-    fn serial_is_mandatory() {
+    fn pinning_is_mandatory() {
         let error = rejection("  - name: a\n");
 
-        assert!(error.contains("serial"), "{error}");
+        assert!(error.contains("needs a serial or an address"), "{error}");
+    }
+
+    /// An address alone pins a device; addresses must be unique and in range.
+    #[test]
+    fn address_pins_a_device() {
+        let bench = Bench::parse("devices:\n  - name: a\n    address: 5\n").expect("valid");
+        let twice = rejection("  - name: a\n    address: 5\n  - name: b\n    address: 5\n");
+
+        assert_eq!(bench.devices[0].address, Some(5));
+        assert_eq!(bench.devices[0].serial, None);
+        assert!(twice.contains("address 5 is used twice"), "{twice}");
+        rejection("  - name: a\n    address: 0\n");
+        rejection("  - name: a\n    address: 300\n");
     }
 
     /// A serial made of digits must be quoted, otherwise it is a number.
@@ -218,7 +258,7 @@ mod tests {
     fn looks_up_entries_by_name() {
         let bench = Bench::parse(include_str!("../examples/workbench.nova")).expect("valid");
 
-        assert_eq!(bench.entry("motor").expect("exists").serial, "0A1B2C3D4E5F");
+        assert_eq!(bench.entry("motor").expect("exists").address, Some(2));
         assert!(
             bench
                 .entry("nope")
