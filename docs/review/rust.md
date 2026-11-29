@@ -28,5 +28,10 @@ summary: House style: docs on every item, no mod.rs, no separators, blank lines,
 - Parsers of device data (`Decoder`, `Snapshot::parse`, `Measurements::parse`) never panic
   on any input. A change to them keeps the fuzz targets in `fuzz/` building, and a crash
   found by fuzzing becomes a regression test in the crate.
+- The safety checks in `policy.rs` keep their Kani proofs (`#[cfg(kani)] mod proofs`)
+  passing, and a new check that compares floats gets one: NaN must refuse, never allow.
+- A change leaves no surviving mutant on its lines (CI `mutants`). Kill a survivor with a
+  test; exclude it in `.cargo/mutants.toml` only if it is equivalent or unobservable, and
+  say why next to the pattern.
 - Mermaid diagrams in doc comments must match the code they describe. Update them when the
   structure changes.

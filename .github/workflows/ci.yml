@@ -256,3 +256,62 @@ jobs:
           targets: thumbv7em-none-eabihf
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build -p fnirsi-protocol --target thumbv7em-none-eabihf
+
+  kani:
+    name: kani proofs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install libudev (serialport enumerates USB ports through it)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libudev-dev pkg-config
+      # Same as `task kani`.
+      - uses: model-checking/kani-github-action@f838096619a707b0f6b2118cf435eaccfa33e51f # v1.1
+        with:
+          kani-version: '0.68.0'
+          args: -p fnirsi-protocol -p fnirsi-psu
+
+  mutants:
+    name: mutants (changed lines)
+    # Only a pull request has a base to diff against.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install libudev (serialport enumerates USB ports through it)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libudev-dev pkg-config
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-mutants
+      - name: Mutate the changed lines (config in .cargo/mutants.toml)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git diff "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/pr.diff"
+          status=0
+          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" -j 2 || status=$?
+          # 2: mutants missed, 3: mutants timed out. A timeout is a hang the tests caught;
+          # it also hides the missed count from the exit code, so read missed.txt instead.
+          case "$status" in 0|2|3) ;; *) exit "$status" ;; esac
+          if [ -s mutants.out/missed.txt ]; then
+            echo "::error::mutants survived; add tests that catch them:"
+            cat mutants.out/missed.txt
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mutants.out
+          path: mutants.out
