@@ -1,13 +1,15 @@
+#!/usr/bin/env python3
 """Captures the fnirsi terminal UI as HTML for the README screenshot (docs/tui.png).
 
 Runs the real binary in a pseudo-terminal against simulated devices, switches one output on,
 steps its voltage so the history graph has a shape, and writes the final screen as HTML.
 
     cargo build --release -p fnirsi
-    uvx --with pyte python scripts/tui-screenshot.py target/release/fnirsi BENCH.nova tui.html
+    out=$(mktemp -d)
+    uv run --with pyte==0.8.2 scripts/tui-screenshot.py target/release/fnirsi BENCH.nova "$out/tui.html"
     google-chrome --headless=new --hide-scrollbars --force-device-scale-factor=2 \\
-        --window-size=1000,560 --screenshot=raw.png file://$PWD/tui.html
-    convert raw.png -trim +repage docs/tui.png
+        --window-size=1000,560 --screenshot="$out/raw.png" "file://$out/tui.html"
+    convert "$out/raw.png" -trim +repage docs/tui.png
 
 BENCH.nova lists two simulated devices, for example `logic` (serial "sim:logic", limits
 5.5 V / 1 A) and `motor` (serial "sim:motor"). Nothing real is touched.
