@@ -1,8 +1,13 @@
 //! Which devices a command talks to, and how they are found.
 //!
 //! A device is selected by port, by USB serial number, or by name through a workbench
-//! file. A serial number is matched exactly and never falls back to "whatever is
-//! attached": a pinned device that is missing is an error.
+//! file, whose entries are pinned by serial number, device address or both. A pin is
+//! matched exactly and never falls back to "whatever is attached": a pinned device that
+//! is missing is an error, and so are two devices that match the same pin.
+//!
+//! A serial number is read from the USB descriptors without talking to the device. An
+//! address is part of the device state, so finding a device by address opens a session
+//! on every candidate port; a port that another program holds cannot be asked.
 
 use std::time::Duration;
 
@@ -27,8 +32,11 @@ pub const SIMULATOR_SERIAL: &str = "sim:";
 pub struct Target {
     /// Name shown to the operator and used by MCP clients.
     pub name: String,
-    /// USB serial number the device is pinned to. `None` if it was selected by port.
+    /// USB serial number the device is pinned to. `None` if it was selected by port or
+    /// is pinned by address only.
     pub serial: Option<String>,
+    /// Device address the device must report. `None` accepts any address.
+    pub address: Option<u8>,
     /// Port to open. `None` while a pinned device is not attached.
     pub port: Option<String>,
     /// Expected content of the model register. `None` accepts any model.
@@ -45,6 +53,7 @@ impl Target {
         Self {
             name: port.to_owned(),
             serial: None,
+            address: None,
             port: Some(port.to_owned()),
             model: None,
             limits: Limits::default(),
@@ -57,6 +66,7 @@ impl Target {
         Ok(Self {
             name: name.to_owned(),
             serial: Some(serial.to_owned()),
+            address: None,
             port: pin(serial, ports)?,
             model: None,
             limits: Limits::default(),
@@ -64,28 +74,50 @@ impl Target {
         })
     }
 
-    /// Selects the device of a workbench entry and looks up its port in `ports`.
+    /// Selects the device of a workbench entry and, if it has a serial number, looks up
+    /// its port in `ports`. An entry pinned by address only gets its port from
+    /// [`resolve_addresses`].
     fn from_entry(entry: &Entry, ports: &[PortInfo]) -> Result<Self> {
+        let pinned = match &entry.serial {
+            Some(serial) => Self::by_serial(&entry.name, serial, ports)?,
+            None => Self {
+                name: entry.name.clone(),
+                port: None,
+                ..Self::by_port("")
+            },
+        };
+
         Ok(Self {
+            address: entry.address,
             model: entry.model.clone(),
             limits: entry.limits,
             setpoints: entry.setpoints,
-            ..Self::by_serial(&entry.name, &entry.serial, ports)?
+            ..pinned
         })
     }
 
-    /// Looks the port up again by serial number.
+    /// Tells whether the device can only be found by asking every port for its address.
+    const fn needs_probe(&self) -> bool {
+        self.serial.is_none() && self.address.is_some()
+    }
+
+    /// Looks the port up again by serial number or address.
     ///
     /// A device that was unplugged and plugged back in may come back under another port
-    /// name; its serial number stays. Does nothing for a device selected by port.
+    /// name; its serial number and address stay. Does nothing for a device selected by
+    /// port.
     ///
     /// # Errors
     ///
-    /// Fails if the ports cannot be listed or several ports report the serial number.
+    /// Fails if the ports cannot be listed, or several ports report the serial number or
+    /// the address.
     #[cfg(any(feature = "tui", feature = "mcp"))]
     pub fn refresh(&mut self) -> Result<()> {
         if let Some(serial) = &self.serial {
             self.port = pin(serial, &serial::list_ports()?)?;
+        } else if self.needs_probe() {
+            let ports = serial::list_ports()?;
+            resolve_addresses(std::slice::from_mut(self), &ports, &probe_address)?;
         }
 
         Ok(())
@@ -111,8 +143,7 @@ impl Target {
     /// Fails if the device is not attached or its port cannot be opened.
     pub fn open(&self) -> Result<Link> {
         let Some(port) = &self.port else {
-            let serial = self.serial.as_deref().unwrap_or("?");
-            return Err(format!("{}: serial {serial} is not attached", self.name).into());
+            return Err(format!("{}: {} is not attached", self.name, self.pin_text()).into());
         };
 
         if port == SIMULATOR_PORT {
@@ -126,12 +157,22 @@ impl Target {
         Ok(Box::new(transport))
     }
 
-    /// Connects under `policy` and checks the expected model.
+    /// Describes how the device is pinned, for messages.
+    fn pin_text(&self) -> String {
+        match (&self.serial, self.address) {
+            (Some(serial), _) => format!("serial {serial}"),
+            (None, Some(address)) => format!("address {address}"),
+            (None, None) => "the device".to_owned(),
+        }
+    }
+
+    /// Connects under `policy` and checks the expected model and address.
     ///
     /// # Errors
     ///
     /// Fails if the device cannot be opened or does not answer, or if it reports another
-    /// model than the workbench file expects. Nothing is written in either case.
+    /// model or address than the workbench file expects. Nothing is written in either
+    /// case.
     pub fn connect(&self, policy: ControlPolicy) -> Result<Psu<Link>> {
         let config = Config {
             policy,
@@ -146,6 +187,16 @@ impl Target {
             if Model::from_name(expected) != *actual {
                 return Err(
                     format!("{}: expected model {expected}, found {actual}", self.name).into(),
+                );
+            }
+        }
+
+        if let Some(expected) = self.address {
+            let actual = psu.cached().address;
+
+            if actual != expected {
+                return Err(
+                    format!("{}: expected address {expected}, found {actual}", self.name).into(),
                 );
             }
         }
@@ -177,6 +228,93 @@ fn pin(serial: &str, ports: &[PortInfo]) -> Result<Option<String>> {
     }
 
     Ok(first.map(|port| port.name.clone()))
+}
+
+/// Reads the device address of the supply on `port`, opening and closing a session.
+///
+/// # Errors
+///
+/// Fails if the port cannot be opened, for example because another program holds it, or
+/// if the device does not answer.
+fn probe_address(port: &str) -> Result<u8> {
+    let psu = Target::by_port(port).connect(ControlPolicy::default())?;
+
+    Ok(psu.cached().address)
+}
+
+/// Gives every target pinned by address only the port whose device reports that address.
+///
+/// Ports already pinned by a serial number of another target are not asked. A target whose
+/// address no port reports keeps no port, so opening it fails with "not attached"; ports
+/// that could not be asked are named in that case through the returned error.
+///
+/// # Errors
+///
+/// Fails if two ports report an address that a target is pinned to: the pin would not be
+/// deterministic. Also fails if an address is not found while some ports could not be
+/// asked, since the device may be behind one of them.
+fn resolve_addresses(
+    targets: &mut [Target],
+    ports: &[PortInfo],
+    probe: &dyn Fn(&str) -> Result<u8>,
+) -> Result<()> {
+    if !targets.iter().any(Target::needs_probe) {
+        return Ok(());
+    }
+
+    let taken: Vec<String> = targets
+        .iter()
+        .filter(|target| target.serial.is_some())
+        .filter_map(|target| target.port.clone())
+        .collect();
+    let mut found: Vec<(String, u8)> = Vec::new();
+    let mut unreachable = Vec::new();
+
+    for port in ports.iter().filter(|port| !taken.contains(&port.name)) {
+        match probe(&port.name) {
+            Ok(address) => found.push((port.name.clone(), address)),
+            Err(error) => unreachable.push(format!("{} ({error})", port.name)),
+        }
+    }
+
+    for target in targets.iter_mut().filter(|target| target.needs_probe()) {
+        target.port = port_with_address(target, &found, &unreachable)?;
+    }
+
+    Ok(())
+}
+
+/// Picks the one port in `found` that reports the address `target` is pinned to.
+fn port_with_address(
+    target: &Target,
+    found: &[(String, u8)],
+    unreachable: &[String],
+) -> Result<Option<String>> {
+    let wanted = target.address;
+    let matches: Vec<&str> = found
+        .iter()
+        .filter(|(_, address)| Some(*address) == wanted)
+        .map(|(port, _)| port.as_str())
+        .collect();
+
+    match matches.as_slice() {
+        [port] => Ok(Some((*port).to_owned())),
+        [] if unreachable.is_empty() => Ok(None),
+        [] => Err(format!(
+            "{}: {} not found; could not ask {}",
+            target.name,
+            target.pin_text(),
+            unreachable.join(", ")
+        )
+        .into()),
+        several => Err(format!(
+            "{}: {} is reported by several devices ({}); cannot pin a device",
+            target.name,
+            target.pin_text(),
+            several.join(", ")
+        )
+        .into()),
+    }
 }
 
 /// Lists the attached candidate ports, unless the selection needs none.
@@ -250,14 +388,27 @@ fn select(cli: &Cli, ports: &[PortInfo]) -> Result<Vec<Target>> {
 ///
 /// Fails if the name is unknown or a serial number is reported by several ports.
 pub fn from_bench(bench: &Bench, device: Option<&str>, ports: &[PortInfo]) -> Result<Vec<Target>> {
-    match device {
-        Some(name) => Ok(vec![Target::from_entry(bench.entry(name)?, ports)?]),
+    from_bench_with(bench, device, ports, &probe_address)
+}
+
+/// Like [`from_bench`], asking ports for their address through `probe`.
+fn from_bench_with(
+    bench: &Bench,
+    device: Option<&str>,
+    ports: &[PortInfo],
+    probe: &dyn Fn(&str) -> Result<u8>,
+) -> Result<Vec<Target>> {
+    let mut targets = match device {
+        Some(name) => vec![Target::from_entry(bench.entry(name)?, ports)?],
         None => bench
             .devices
             .iter()
             .map(|entry| Target::from_entry(entry, ports))
-            .collect(),
-    }
+            .collect::<Result<_>>()?,
+    };
+    resolve_addresses(&mut targets, ports, probe)?;
+
+    Ok(targets)
 }
 
 /// Selects an attached port, named and pinned by its serial number where it has one.
@@ -363,6 +514,95 @@ mod tests {
         );
 
         target.model = Some("ips3608".to_owned());
+        assert!(target.connect(ControlPolicy::default()).is_ok());
+    }
+
+    /// A probe that answers with a fixed address per port, and fails for unlisted ports.
+    fn probe(known: &'static [(&'static str, u8)]) -> impl Fn(&str) -> Result<u8> {
+        move |port| {
+            known
+                .iter()
+                .find(|(name, _)| *name == port)
+                .map(|(_, address)| *address)
+                .ok_or_else(|| "port is busy".into())
+        }
+    }
+
+    /// Parses a bench of the given device lines.
+    fn bench_of(devices: &str) -> Bench {
+        Bench::parse(&format!("devices:\n{devices}")).expect("valid bench")
+    }
+
+    /// A device pinned by address gets the port whose device reports that address, and
+    /// ports pinned by serial are not asked.
+    #[test]
+    fn pins_by_address() {
+        let bench = bench_of("  - name: a\n    serial: \"AAAA\"\n  - name: b\n    address: 5\n");
+        let ports = [port("/dev/ttyACM0", "AAAA"), port("/dev/ttyACM1", "BBBB")];
+        // ACM0 is not in the probe: asking it would fail the test.
+        let targets = from_bench_with(&bench, None, &ports, &probe(&[("/dev/ttyACM1", 5)]))
+            .expect("resolves");
+
+        assert_eq!(targets[0].port.as_deref(), Some("/dev/ttyACM0"));
+        assert_eq!(targets[1].port.as_deref(), Some("/dev/ttyACM1"));
+    }
+
+    /// Two devices with the same address cannot be told apart.
+    #[test]
+    fn duplicate_address_is_refused() {
+        let bench = bench_of("  - name: b\n    address: 5\n");
+        let ports = [port("/dev/ttyACM0", "AAAA"), port("/dev/ttyACM1", "BBBB")];
+        let both = probe(&[("/dev/ttyACM0", 5), ("/dev/ttyACM1", 5)]);
+        let error = from_bench_with(&bench, None, &ports, &both).expect_err("ambiguous");
+
+        assert!(error.to_string().contains("several devices"), "{error}");
+    }
+
+    /// A missing address is not an error by itself, but becomes one when a port could not
+    /// be asked, because the device may be behind it.
+    #[test]
+    fn missing_address_names_unreachable_ports() {
+        let bench = bench_of("  - name: b\n    address: 5\n");
+        let ports = [port("/dev/ttyACM0", "AAAA"), port("/dev/ttyACM1", "BBBB")];
+        let other = probe(&[("/dev/ttyACM0", 1), ("/dev/ttyACM1", 2)]);
+        let busy = probe(&[("/dev/ttyACM0", 1)]);
+        let absent = from_bench_with(&bench, None, &ports, &other).expect("resolves");
+        let error = from_bench_with(&bench, None, &ports, &busy).expect_err("unreachable");
+
+        assert_eq!(absent[0].port, None);
+        assert!(
+            absent[0]
+                .open()
+                .map(drop)
+                .expect_err("absent")
+                .to_string()
+                .contains("address 5")
+        );
+        assert!(
+            error.to_string().contains("could not ask /dev/ttyACM1"),
+            "{error}"
+        );
+    }
+
+    /// With serial and address, the address is checked after connecting.
+    #[test]
+    fn address_mismatch_is_refused() {
+        let mut target = Target::by_port(SIMULATOR_PORT);
+        target.address = Some(5);
+        let error = target
+            .connect(ControlPolicy::default())
+            .map(drop)
+            .expect_err("mismatch");
+        let reported = Simulator::default().snapshot().address;
+
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("expected address 5, found {reported}")),
+            "{error}"
+        );
+
+        target.address = Some(reported);
         assert!(target.connect(ControlPolicy::default()).is_ok());
     }
 

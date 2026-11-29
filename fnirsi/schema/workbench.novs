@@ -1,5 +1,6 @@
 # Schema of a fnirsi workbench file: the power supplies on a bench, each pinned by its
-# USB serial number so that a name always means the same physical unit.
+# USB serial number, its device address, or both, so that a name always means the same
+# physical unit.
 @schema fnirsi-workbench@1.0.0
 @root Workbench
 
@@ -19,8 +20,12 @@ record Device:
   # Name used on the command line, in the terminal UI and by MCP clients.
   name: string @key @len(1..32)
   # USB serial number as printed by `fnirsi devices`. Quote it: a serial made of digits
-  # would otherwise be read as a number.
-  serial: string @len(1..64)
+  # would otherwise be read as a number. An entry needs a serial, an address, or both.
+  serial?: string @len(1..64)
+  # Device address set on the front panel (System settings, Device Address). Without a
+  # serial, every attached supply is asked for its address; with one, the address is
+  # checked after connecting. A different address is refused before anything is written.
+  address?: u8 @range(1..)
   # Expected content of the model register, for example IPS3608. A different model is
   # refused before anything is written.
   model?: string @len(1..32)

@@ -3,6 +3,7 @@
 devices:
   - name: logic
     serial: "0123456789AB"
+    address: 1
     model: IPS3608
     limits:
       max_voltage: 5.5
@@ -12,6 +13,7 @@ devices:
       voltage: 3.3
       current: 0.2
   - name: motor
-    serial: "0A1B2C3D4E5F"
+    # Pinned by the device address set on its front panel only.
+    address: 2
     limits:
       max_voltage: 24.0
