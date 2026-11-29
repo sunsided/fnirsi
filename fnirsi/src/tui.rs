@@ -118,7 +118,7 @@ impl Session<'_> {
         }
 
         for (panel, device) in self.view.panels.iter_mut().zip(self.hub.devices()) {
-            panel.status = device.status();
+            panel.update(device.status());
 
             if sample {
                 panel.sample();
@@ -194,6 +194,13 @@ impl Session<'_> {
             Request::Output(index, on) => {
                 let what = if on { "output ON" } else { "output off" };
                 self.queue(index, what, move |psu| psu.set_output(on));
+            }
+            Request::Clear(index) => {
+                self.queue(
+                    index,
+                    "protection cleared, output off",
+                    fnirsi_psu::Psu::clear_protection,
+                );
             }
             Request::Recall(index, slot) => {
                 self.queue(index, &format!("preset M{slot} loaded"), move |psu| {

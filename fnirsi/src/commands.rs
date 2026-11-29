@@ -139,6 +139,18 @@ pub fn preset(psu: &mut Psu<Link>, json: bool, command: &PresetCommand) -> Resul
     Ok(())
 }
 
+/// Clears a latched protection trip and prints the resulting state. The output stays off.
+///
+/// # Errors
+///
+/// Fails if the model is unknown, the device does not follow, or the trip is still
+/// latched afterwards.
+pub fn clear(psu: &mut Psu<Link>, json: bool) -> Result<()> {
+    psu.clear_protection()?;
+
+    status(psu, json)
+}
+
 /// Sets the beeper volume and prints the resulting state.
 ///
 /// # Errors
