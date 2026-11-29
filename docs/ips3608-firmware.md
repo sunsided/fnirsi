@@ -59,6 +59,18 @@ passes.
 - **`0xE2` is the measured input minus 0.2 V.** The read handler adds the double −0.2 to
   the input-voltage variable. It is not 96 % of 48 V; that ratio was a coincidence of one
   sample. The snapshot's voltage ceiling (offset 111) is a constant 36.0.
+  - Interpretation, not confirmed by the firmware:
+    - The margin looks like the headroom of a step-down converter. A buck converter
+      cannot put its full input on the output: the high-side switch cannot stay on all
+      the time, and the switch, inductor and shunt drop some voltage. "Input minus a
+      fixed margin" is then the highest setpoint the device can hold. This matches the
+      DPS-150, which runs from a DC input and reports a voltage ceiling that follows it.
+    - On the IPS3608 the value has no physical meaning. Its internal rail is about 48 V
+      and its output is rated 36 V, so the snapshot's 36 V ceiling is the real limit. The
+      read handler most likely comes from the DPS-150 firmware line.
+  - The measurements in #5 agree: a fixed −0.200 V offset, and a correlation of only 0.10
+    between paired `0xC0` and `0xE2` reads. Each read takes the input variable at its own
+    moment, and the ADC task updates that variable in between.
 - **`0xD1`–`0xD4` single reads are off by one.** The device keeps six presets in RAM,
   each as six floats: voltage, current, OVP, OCP, OPP, OTP (24 bytes, preset 1 at
   `0x2000149C`). A preset index `k` (`0x2000156C`, 1 to 6) selects the active one.
@@ -136,4 +148,8 @@ passes.
 - Whether the off-by-one in `0xD1`–`0xD4` reads ever showed up in the vendor's own PC
   software; this project reads the snapshot only.
 - What exactly sets protection state 6.
+- Whether any function compares a setpoint with the `0xE2` value. If none does, the value is
+  only reported on the IPS3608.
+- Whether `0xE2` on a DPS-150 follows the DC input minus 0.2 V and caps the voltage
+  setpoint there. A DPS-150P with a fixed input voltage can settle it.
 - The output-on routine's internals, for example how it clears a latched trip.
