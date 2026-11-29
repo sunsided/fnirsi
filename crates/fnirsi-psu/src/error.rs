@@ -131,6 +131,11 @@ pub enum Error {
     /// The control policy forbids switching the output on.
     #[error("the control policy does not allow switching the output on")]
     OutputOnForbidden,
+    /// Storing a preset would change the enforced protection thresholds of a live output.
+    #[error(
+        "storing a preset makes it the active preset for protection on this model; switch the output off first"
+    )]
+    PresetWhileOutputOn,
     /// A protection has tripped, so the output cannot be switched on.
     #[error("protection tripped: {0:?}")]
     DeviceProtection(ProtectionState),

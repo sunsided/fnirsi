@@ -7,6 +7,7 @@ use fnirsi_protocol::{Measurements, ProtectionLimits, ProtectionState, Register,
 
 use crate::capabilities::Capabilities;
 use crate::error::{Error, Parameter, ProtocolError};
+use crate::model::Model;
 use crate::policy::{self, Action, ControlPolicy};
 use crate::session::{Incoming, Session, Timing};
 
@@ -71,7 +72,7 @@ impl<T: Transport> Psu<T> {
     pub fn connect(transport: T, config: Config) -> Result<Self, Error> {
         let mut session = Session::open(transport, config.timing)?;
         let info = read_info(&mut session)?;
-        let snapshot = read_snapshot(&mut session)?;
+        let snapshot = read_state(&mut session, &info.model)?;
 
         Ok(Self {
             capabilities: Capabilities::new(&info.model, &snapshot),
@@ -122,7 +123,7 @@ impl<T: Transport> Psu<T> {
     /// Returns [`Error::Timeout`] if the device does not answer, [`Error::Protocol`] if
     /// the answer cannot be parsed, and [`Error::Transport`] if the pipe fails.
     pub fn state(&mut self) -> Result<Snapshot, Error> {
-        let fresh = read_snapshot(&mut self.session)?;
+        let fresh = read_state(&mut self.session, &self.info.model)?;
         // Queued frames are older than the snapshot and must not overwrite it.
         self.absorb();
 
@@ -542,6 +543,22 @@ fn read_info<T: Transport>(session: &mut Session<T>) -> Result<DeviceInfo, Error
         hardware: read(Register::HardwareVersion)?,
         firmware: read(Register::FirmwareVersion)?,
     })
+}
+
+/// Reads and parses the snapshot register.
+/// Reads the snapshot and, where the model's snapshot reports a nominal input voltage,
+/// replaces it with the measured one from the input voltage register.
+fn read_state<T: Transport>(session: &mut Session<T>, model: &Model) -> Result<Snapshot, Error> {
+    let mut snapshot = read_snapshot(session)?;
+
+    if model.snapshot_input_is_nominal() {
+        let register = u8::from(Register::InputVoltage);
+        let payload = session.request(register)?;
+        snapshot.input_voltage = fnirsi_protocol::value::parse_f32(&payload)
+            .map_err(|source| ProtocolError::Payload { register, source })?;
+    }
+
+    Ok(snapshot)
 }
 
 /// Reads and parses the snapshot register.

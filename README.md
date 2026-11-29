@@ -66,15 +66,15 @@ Observed on the IPS3608:
   input minus 0.2 V instead of the 36 V ceiling, and the protection thresholds of the
   wrong preset, an off-by-one in the firmware. The device API therefore reads state from
   the snapshot only.
-- The snapshot's input voltage is a constant 48.0 V, not a measurement; the measured input
-  is about 46.3 V.
+- The snapshot's input voltage is a constant 48.0 V, not a measurement. The tools read the
+  measured input separately and show that instead (about 45 to 46 V on the tested unit).
 - OVP and OTP trips latch: waiting, switching off or restoring the threshold does not
   clear them. OTP trips even with the output off. LVP is not enforced by firmware V1.3:
-  its threshold is stored and reported, but never compared.
+  its threshold is stored and reported, but never compared; `fnirsi protect --lvp` says so.
 - Each of the six presets (M1 to M6) has its own protection thresholds. The snapshot shows
   those of the active preset, `fnirsi protect` changes only those, and which preset is
   active is not reported. Storing a preset (`fnirsi preset set`) makes that preset the
-  active one for protection.
+  active one for protection, so the tools refuse it while the output is on.
 - The fan switches on at 35 °C and off below 30 °C, at full speed.
 - The display style (light or dark) cannot be read or set over serial.
 - It ships with an over-power threshold of 295.2 W but reports an upper bound of 288 W.

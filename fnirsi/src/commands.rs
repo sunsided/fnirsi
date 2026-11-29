@@ -101,6 +101,13 @@ pub fn output(psu: &mut Psu<Link>, json: bool, state: Switch) -> Result<()> {
 ///
 /// Fails if a threshold is out of range or the device does not take it over.
 pub fn protect(psu: &mut Psu<Link>, json: bool, args: &ProtectArgs) -> Result<()> {
+    if args.lvp.is_some() && psu.info().model.ignores_under_voltage_threshold() {
+        eprintln!(
+            "note: the {} firmware stores the under-voltage threshold but never trips on it",
+            psu.info().model
+        );
+    }
+
     let current = psu.state()?.protection;
     let thresholds = ProtectionLimits {
         over_voltage: args.ovp.unwrap_or(current.over_voltage),

@@ -255,3 +255,45 @@ fn never_pulses_unless_the_setpoints_are_zero() {
             .any(|(register, payload)| *register == u8::from(Register::Output) && payload == &[1])
     );
 }
+
+/// On the IPS3608 storing a preset swaps the enforced protection, so it is refused while
+/// the output is on and allowed with the output off.
+#[test]
+fn refuses_storing_a_preset_on_a_live_ips3608_output() {
+    let mut simulator = Simulator::default();
+    simulator.poke(Register::Output, &[1]);
+    let mut psu = connect(&mut simulator);
+
+    assert!(
+        matches!(psu.set_preset(2, 3.3, 0.5), Err(Error::PresetWhileOutputOn)),
+        "refused while on"
+    );
+
+    psu.set_output(false).expect("switches off");
+    psu.set_preset(2, 3.3, 0.5).expect("allowed while off");
+}
+
+/// Models without that quirk store presets regardless of the output.
+#[test]
+fn stores_a_preset_on_a_live_output_of_other_models() {
+    let mut simulator = Simulator::new("DPS-150");
+    simulator.poke(Register::Output, &[1]);
+
+    connect(&mut simulator)
+        .set_preset(2, 3.3, 0.5)
+        .expect("no protection swap on this model");
+}
+
+/// The IPS3608 snapshot reports a nominal 48 V input; the state carries the measured value.
+#[test]
+fn reports_the_measured_input_voltage() {
+    let mut simulator = Simulator::default();
+    simulator.poke(Register::InputVoltage, &46.3f32.to_le_bytes());
+    let mut psu = connect(&mut simulator);
+    let raw = fnirsi_psu::Snapshot::parse(&psu.query_raw(0xFF).expect("snapshot reads"))
+        .expect("snapshot parses");
+
+    assert_close(raw.input_voltage, 48.0);
+    assert_close(psu.state().expect("state reads").input_voltage, 46.3);
+    assert_close(psu.cached().input_voltage, 46.3);
+}
