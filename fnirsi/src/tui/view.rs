@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use fnirsi_psu::ControlPolicy;
+use fnirsi_psu::{ControlPolicy, ProtectionState};
 use ratatui::crossterm::event::KeyCode;
 
 use crate::hub::{Reach, Status};
@@ -28,6 +28,8 @@ pub enum Request {
     Output(usize, bool),
     /// Load a preset slot, 1 to 6, into the setpoints of a device.
     Recall(usize, u8),
+    /// Clear a latched protection trip of a device; its output stays off.
+    Clear(usize),
 }
 
 /// Which setpoint an edit line is for.
@@ -110,6 +112,9 @@ pub enum Input {
     Editing(Edit),
     /// Waiting for a yes or no before switching the output on.
     ConfirmOn,
+    /// A second yes or no before switching on, because the named protection tripped since
+    /// the output was last on.
+    ConfirmOnAfterTrip(ProtectionState),
     /// Choosing the preset to load. Holds the highlighted slot, 1 to 6.
     Recall(u8),
 }
@@ -129,6 +134,9 @@ pub struct Panel {
     pub voltage_history: VecDeque<u64>,
     /// Measured current in milliamperes, oldest first. At most [`HISTORY`] samples.
     pub current_history: VecDeque<u64>,
+    /// The last protection seen tripped since the output was last seen on. `None` if the
+    /// output has been on since, or nothing tripped while the UI watched.
+    pub last_trip: Option<ProtectionState>,
 }
 
 impl Panel {
@@ -142,7 +150,21 @@ impl Panel {
             status: Status::default(),
             voltage_history: VecDeque::new(),
             current_history: VecDeque::new(),
+            last_trip: None,
         }
+    }
+
+    /// Takes over what the worker published and remembers a trip until the output is on.
+    pub fn update(&mut self, status: Status) {
+        if let Some(state) = status.state {
+            if state.protection_state != ProtectionState::Normal {
+                self.last_trip = Some(state.protection_state);
+            } else if state.output {
+                self.last_trip = None;
+            }
+        }
+
+        self.status = status;
     }
 
     /// Tells whether the device answers and has reported its state.
@@ -236,14 +258,29 @@ impl View {
                 return match input {
                     Input::Idle => self.on_command_key(key),
                     Input::Editing(edit) => self.on_edit_key(edit, key),
-                    Input::ConfirmOn => matches!(key, KeyCode::Char('y' | 'Y') | KeyCode::Enter)
-                        .then_some(Request::Output(self.selected, true)),
+                    Input::ConfirmOn if is_yes(key) => self.after_first_confirmation(),
+                    Input::ConfirmOnAfterTrip(_) if is_yes(key) => {
+                        Some(Request::Output(self.selected, true))
+                    }
+                    Input::ConfirmOn | Input::ConfirmOnAfterTrip(_) => None,
                     Input::Recall(slot) => self.on_recall_key(slot, key),
                 };
             }
         }
 
         None
+    }
+
+    /// Switches on after the first confirmation, or asks again if a protection tripped
+    /// since the output was last on.
+    fn after_first_confirmation(&mut self) -> Option<Request> {
+        match self.panel().last_trip {
+            Some(trip) => {
+                self.input = Input::ConfirmOnAfterTrip(trip);
+                None
+            }
+            None => Some(Request::Output(self.selected, true)),
+        }
     }
 
     /// Selects the device at `index`, if there is one.
@@ -255,7 +292,7 @@ impl View {
 
     /// Handles a key while no edit or confirmation is active.
     fn on_command_key(&mut self, key: KeyCode) -> Option<Request> {
-        if matches!(key, KeyCode::Char('v' | 'c' | 'o' | 'm')) {
+        if matches!(key, KeyCode::Char('v' | 'c' | 'o' | 'm' | 'r')) {
             // A new interaction starts; the outcome of the last one is no longer of interest.
             self.message = None;
         }
@@ -266,6 +303,8 @@ impl View {
             KeyCode::Char('v') => self.begin_edit(Field::Voltage),
             KeyCode::Char('c') => self.begin_edit(Field::Current),
             KeyCode::Char('m') => self.input = Input::Recall(1),
+            // Clearing keeps the output off, so it needs no confirmation.
+            KeyCode::Char('r') => return Some(Request::Clear(self.selected)),
             // Switching off needs no confirmation; switching on does.
             KeyCode::Char('o') if self.panel().output_on() => {
                 return Some(Request::Output(self.selected, false));
@@ -342,6 +381,11 @@ impl View {
 
         None
     }
+}
+
+/// Tells whether a key answers a confirmation with yes.
+const fn is_yes(key: KeyCode) -> bool {
+    matches!(key, KeyCode::Char('y' | 'Y') | KeyCode::Enter)
 }
 
 #[cfg(test)]
@@ -445,6 +489,49 @@ pub mod tests {
 
         switch_on(&mut view);
         assert_eq!(press(&mut view, "o"), Some(Request::Output(0, false)));
+    }
+
+    /// Clearing a trip needs no confirmation.
+    #[test]
+    fn clears_a_trip_at_once() {
+        let mut view = view(2);
+        view.on_key(KeyCode::Tab);
+
+        assert_eq!(press(&mut view, "r"), Some(Request::Clear(1)));
+    }
+
+    /// After a trip, switching on asks twice; once the output was on, once is enough again.
+    #[test]
+    fn switching_on_after_a_trip_asks_twice() {
+        let mut view = view(1);
+        let mut status = view.panels[0].status.clone();
+        let state = status.state.as_mut().expect("online");
+        state.protection_state = ProtectionState::OverVoltage;
+        view.panels[0].update(status.clone());
+
+        let state = status.state.as_mut().expect("online");
+        state.protection_state = ProtectionState::Normal;
+        view.panels[0].update(status.clone());
+
+        assert_eq!(press(&mut view, "oy"), None);
+        assert_eq!(
+            view.input,
+            Input::ConfirmOnAfterTrip(ProtectionState::OverVoltage)
+        );
+        assert_eq!(press(&mut view, "y"), Some(Request::Output(0, true)));
+
+        assert_eq!(
+            press(&mut view, "oyn"),
+            None,
+            "the second dialog can be declined"
+        );
+
+        status.state.as_mut().expect("online").output = true;
+        view.panels[0].update(status.clone());
+        status.state.as_mut().expect("online").output = false;
+        view.panels[0].update(status);
+
+        assert_eq!(press(&mut view, "oy"), Some(Request::Output(0, true)));
     }
 
     /// A preset is highlighted by digit or arrow and loaded with Enter.

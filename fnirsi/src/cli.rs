@@ -102,6 +102,12 @@ pub enum Command {
         /// Raw brightness value.
         value: u8,
     },
+    /// Clear a latched protection trip. The output stays off.
+    ///
+    /// The setpoints are set to 0 V / 0 A for a moment, the output is switched on and off
+    /// to clear the latch, and the setpoints are restored. Fails if the cause persists,
+    /// for example a temperature still above the over-temperature threshold.
+    Clear,
     /// Set the beeper volume (0 to 14 on the IPS3608, 0 to 15 on the DPS-150).
     Volume {
         /// Raw volume value; 0 is silent.

@@ -63,6 +63,9 @@ Observed on the IPS3608:
 - Single-register reads disagree with the snapshot: they return percentages, a live
   voltage ceiling near 46 V instead of 36 V, or a settings buffer in place of the
   protection thresholds. The device API therefore reads state from the snapshot only.
+- OVP and OTP trips latch: waiting, switching off or restoring the threshold does not
+  clear them. OTP trips even with the output off. LVP cannot trip, because its upper bound
+  equals the fixed 48 V internal supply.
 - Each of the six presets (M1 to M6) has its own protection thresholds. The snapshot shows
   those of the active preset, `fnirsi protect` changes only those, and which preset is
   active is not reported.
@@ -81,6 +84,7 @@ fnirsi protect --ocp 0.5                change protection thresholds
 fnirsi preset list | set 1 -v 5 -c 1    presets M1..M6
 fnirsi brightness 10                    display brightness
 fnirsi volume 4                         beeper volume (0 is silent)
+fnirsi clear                            clear a tripped protection; the output stays off
 fnirsi watch [--interval 0.5] [--json]  measurements until Ctrl-C
 fnirsi sniff [--record FILE]            log raw frames (reads only)
 fnirsi off                              switch every selected output off
@@ -172,7 +176,8 @@ is in the style of a bench supply front panel; it is not a copy of the device sc
 | --- | --- |
 | `Tab`, `←` `→`, `1`..`9` | select a device |
 | `v`, `c` | edit the voltage or current setpoint: starts from the current value; `↑` `↓` and `PgUp` `PgDn` step it, typing replaces it, `Enter` applies |
-| `o` | switch the output; switching on shows what would be switched on and asks for `Enter` or `y` |
+| `o` | switch the output; switching on shows what would be switched on and asks for `Enter` or `y`, and asks a second time if a protection tripped since the output was last on |
+| `r` | clear a tripped protection; the output stays off |
 | `m` | choose a preset with `↑` `↓` or `1`..`6`, `Enter` loads it into the setpoints |
 | `Esc` | cancel a dialog |
 | `Space` or `x` | **all off**: switch every output off, in any mode |
@@ -219,7 +224,12 @@ rule also matches other devices built on it.
 - A serial port has one owner. While `fnirsi tui` or `fnirsi mcp` runs, a second
   `fnirsi off` cannot open the same port and fails for that device: use the all-off of
   the running program (`Space`, or the `psu_all_off` tool).
-- `output on` is refused while a protection has tripped. Clear the trip on the device.
+- `output on` is refused while a protection has tripped. `fnirsi clear` (or `r` in the
+  terminal UI) clears the trip and leaves the output off: it sets 0 V / 0 A, switches the
+  output on and off, which is what clears the latch, and restores the setpoints. The output
+  is only switched once the setpoints read back as zero. On the device, RUN/STOP clears
+  a trip and switches the output on in the same press; selecting a preset clears it and
+  leaves the output off.
 - An unrecognised model is read only.
 - There is no raw register write, and the firmware and baud commands are never sent.
 

@@ -88,6 +88,7 @@ fn draw_dialog(frame: &mut Frame<'_>, area: Rect, view: &View) {
         Input::Idle => return,
         Input::Editing(edit) => (edit_title(edit), edit_lines(panel, edit)),
         Input::ConfirmOn => ("SWITCH OUTPUT ON?", confirm_lines(panel)),
+        Input::ConfirmOnAfterTrip(trip) => ("PROTECTION TRIPPED", after_trip_lines(*trip)),
         Input::Recall(slot) => ("LOAD PRESET", recall_lines(panel, *slot)),
     };
     let width = DIALOG_WIDTH.min(area.width);
@@ -174,6 +175,30 @@ fn edit_lines(panel: &Panel, edit: &Edit) -> Vec<Line<'static>> {
         Line::from(""),
         hint("   ↑↓ step · PgUp/PgDn big step"),
         hint("   type a value · Enter apply · Esc cancel"),
+    ]
+}
+
+/// Returns the name of a tripped protection without the badge padding.
+fn trip_name(trip: ProtectionState) -> &'static str {
+    protection_label(trip).map_or("a protection", str::trim)
+}
+
+/// Builds the body of the second output-on confirmation after a trip.
+fn after_trip_lines(trip: ProtectionState) -> Vec<Line<'static>> {
+    let warning = Style::new().fg(Color::Red).add_modifier(Modifier::BOLD);
+
+    vec![
+        Line::from(""),
+        Line::from(Span::styled(
+            format!(
+                "   {} tripped since the output was last on.",
+                trip_name(trip)
+            ),
+            warning,
+        )),
+        Line::from("   Check the load before switching on again."),
+        Line::from(""),
+        hint("   Enter or y switch ON anyway · any other key cancel"),
     ]
 }
 
@@ -644,7 +669,7 @@ fn footer_line(view: &View) -> Line<'_> {
 
     match &view.input {
         Input::Idle => Line::from(vec![
-            Span::raw(" v volts  c amps  o output  m preset  Tab device  "),
+            Span::raw(" v volts  c amps  o output  m preset  r clear  Tab dev  "),
             Span::styled(
                 " SPACE ALL OFF ",
                 Style::new()
@@ -683,6 +708,13 @@ fn footer_line(view: &View) -> Line<'_> {
                 prompt.fg(Color::Red),
             ))
         }
+        Input::ConfirmOnAfterTrip(trip) => Line::from(Span::styled(
+            format!(
+                " {} tripped on \"{name}\" earlier. Switch ON anyway?  Enter/y yes · any other key no",
+                trip_name(*trip)
+            ),
+            prompt.fg(Color::Red),
+        )),
         Input::Recall(slot) => Line::from(Span::styled(
             format!(" {name}: load preset M{slot}?  ↑↓ or 1–6 choose · Enter load · Esc cancel"),
             prompt,
@@ -774,6 +806,34 @@ mod tests {
         assert!(
             confirm.contains("SWITCH OUTPUT ON?") && confirm.contains("up to 5.00 W"),
             "{confirm}"
+        );
+    }
+
+    /// The second confirmation after a trip names the protection and the device.
+    #[test]
+    fn second_confirmation_names_the_trip() {
+        let mut view = view(1);
+        view.panels[0].last_trip = Some(ProtectionState::OverVoltage);
+        view.on_key(KeyCode::Char('o'));
+        view.on_key(KeyCode::Enter);
+        let text = screen(&view, 80, 24);
+
+        assert!(text.contains("PROTECTION TRIPPED"), "{text}");
+        assert!(
+            text.contains("OVP tripped since the output was last on"),
+            "{text}"
+        );
+        assert!(text.contains("OVP tripped on \"psu1\" earlier"), "{text}");
+    }
+
+    /// The key hints fit an 80-column terminal, the stop key included.
+    #[test]
+    fn key_hints_fit_80_columns() {
+        let text = screen(&view(1), 80, 24);
+
+        assert!(
+            text.contains("r clear") && text.contains("q quit"),
+            "{text}"
         );
     }
 
