@@ -1,7 +1,7 @@
 ---
 title: Device safety
 applyTo: "crates/fnirsi-psu/src/**,crates/fnirsi-protocol/src/encode.rs,crates/fnirsi-protocol/src/register.rs,fnirsi/src/**"
-summary: Every write passes policy::validate; off is never refused; refuse, never clamp; no raw writes, no firmware or baud frames.
+summary: Every write passes policy::validate; off is never refused; refuse, never clamp; trips clear at 0 V only; no raw writes, no firmware or baud frames.
 ---
 
 # Device safety
@@ -19,7 +19,17 @@ The supplies drive real loads. A review of these files checks the write path fir
   while the output is on and when it is switched on, never with the output off.
 - Switching on is refused when a protection has tripped or the policy forbids it. Frontends
   that switch on ask for confirmation (TUI) or need an explicit flag (`--allow-output-on`,
-  `--mcp-allow-output-on`).
+  `--mcp-allow-output-on`). The TUI asks once, or twice if a protection tripped since the
+  output was last on: the usual `ConfirmOn`, then `ConfirmOnAfterTrip` naming the trip. A
+  0 V clear pulse must not count as the output having been on (`Panel::update`).
+- `Psu::clear_protection` is the only write that switches the output on without the
+  output-on checks. It pulses only after the setpoints read back as exactly 0 V / 0 A,
+  restores them only once the output reads off, and is not offered over MCP. Flag any change
+  that weakens one of these three conditions.
+- Model quirks live in `Model` methods, not in frontends: `preset_write_selects_protection`,
+  `snapshot_input_is_nominal`, `ignores_under_voltage_threshold`, `reported_brightness` and
+  `reported_volume`. Where `Model::preset_write_selects_protection` holds (the IPS3608),
+  storing a preset stays refused while the output is on (`policy::check_preset_output`).
 - An unrecognised model is read only.
 - There is no raw register write in the public API (`query_raw` reads only). The firmware
   (`0xC0`) and baud (`0xB0`) commands are never sent.
@@ -29,6 +39,7 @@ The supplies drive real loads. A review of these files checks the write path fir
   which disagree with the snapshot on the IPS3608 (issue #5).
 - The MCP HTTP server binds loopback only and refuses foreign `Host` and any `Origin`
   header. MCP clients get the conservative default limits unless the operator set limits.
-- A device pinned by serial number is never replaced by another attached device.
+- A device pinned by serial number or device address is never replaced by another attached
+  device, and two devices matching the same pin are refused rather than guessed.
 - Behaviour changes here come with a simulator test in `crates/fnirsi-psu/tests/it/` or the
   binary's unit tests; the property tests in `policy_properties.rs` must keep passing.

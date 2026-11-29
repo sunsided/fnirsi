@@ -17,6 +17,6 @@ you review a change, read only the topics whose globs match the changed files.
 | [Documentation](docs.md) | `**/*.md`, `docs/**`, `REUSE.toml` | Absolute URLs, valid and current mermaid, doctested code blocks, doctoc TOCs. |
 | [Crates and releases](release.md) | `**/Cargo.toml`, `release-plz.toml`, `deny.toml`, `.github/workflows/release-plz.yml`, `.github/workflows/publish-crates-io.yml`, `.github/workflows/release-binaries.yml`, `**/CHANGELOG.md` | Crate metadata, per-crate versions, deny policy, release-plz, trusted publishing and release binaries. |
 | [Rust code](rust.md) | `**/*.rs` | House style: docs on every item, no mod.rs, no separators, blank lines, helper extraction, pedantic clippy, no unsafe, no_std protocol crate. |
-| [Device safety](safety.md) | `crates/fnirsi-psu/src/**`, `crates/fnirsi-protocol/src/encode.rs`, `crates/fnirsi-protocol/src/register.rs`, `fnirsi/src/**` | Every write passes policy::validate; off is never refused; refuse, never clamp; no raw writes, no firmware or baud frames. |
+| [Device safety](safety.md) | `crates/fnirsi-psu/src/**`, `crates/fnirsi-protocol/src/encode.rs`, `crates/fnirsi-protocol/src/register.rs`, `fnirsi/src/**` | Every write passes policy::validate; off is never refused; refuse, never clamp; trips clear at 0 V only; no raw writes, no firmware or baud frames. |
 
 <!-- review-index:end -->
