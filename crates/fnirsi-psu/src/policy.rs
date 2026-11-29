@@ -213,14 +213,12 @@ impl Limits {
 
 /// Returns the lower of a device limit and a policy limit.
 ///
-/// A NaN policy limit is no limit the operator can have meant, so it allows nothing above
-/// zero. `f32::min` alone would ignore it and leave only the device limit.
+/// A NaN limit is no limit anyone can have meant, so it allows nothing above zero.
+/// `f32::min` alone would ignore it and leave only the other limit.
 fn lower(device: f32, policy: f32) -> f32 {
-    if policy.is_nan() {
-        0.0
-    } else {
-        device.min(policy)
-    }
+    let number = |limit: f32| if limit.is_nan() { 0.0 } else { limit };
+
+    number(device).min(number(policy))
 }
 
 /// Checks that `requested` is a meaningful value no greater than `maximum`.
@@ -232,7 +230,8 @@ fn check(parameter: Parameter, requested: f32, maximum: f32) -> Result<(), Error
         });
     }
 
-    if requested > maximum {
+    // A NaN maximum compares false with everything; it must refuse, not allow.
+    if requested > maximum || maximum.is_nan() {
         return Err(Error::OutOfRange {
             parameter,
             requested,
@@ -293,8 +292,7 @@ fn check_protection(
         .zip(backstops);
 
     for ((((_, parameter, requested), (_, _, existing)), (_, _, bound)), backstop) in checks {
-        // NaN compares unequal to nothing, so it would pass as unchanged; check it instead.
-        if requested.is_nan() || (requested - existing).abs() > parameter.tolerance() {
+        if parameter.differs(requested, existing) {
             let maximum = if requested > existing {
                 lower(bound, backstop)
             } else {
@@ -372,3 +370,102 @@ fn check_level(
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Thresholds as a supply might hold them.
+    const THRESHOLDS: ProtectionLimits = ProtectionLimits {
+        over_voltage: 0.0,
+        over_current: 1.0,
+        over_power: 10.0,
+        over_temperature: 60.0,
+        under_voltage: 9.0,
+    };
+
+    /// With the output on, an infinite setpoint on the device makes the power product
+    /// meaningless, so a change is refused rather than let through.
+    #[test]
+    fn infinite_device_setpoint_blocks_changes_on_a_live_output() {
+        let limits = Limits {
+            voltage: 36.0,
+            current: 8.0,
+            power: 285.0,
+        };
+        let mut state =
+            Snapshot::parse(&[0; Snapshot::LEN]).expect("a zeroed payload has the full length");
+        state.output = true;
+        state.set_current = f32::INFINITY;
+
+        assert!(matches!(
+            limits.check_change(Some(0.0), None, &state),
+            Err(Error::Invalid {
+                parameter: Parameter::Power,
+                ..
+            })
+        ));
+    }
+
+    /// A NaN maximum allows nothing, not everything.
+    #[test]
+    fn nan_maximum_refuses() {
+        assert!(matches!(
+            check(Parameter::Voltage, 1.0, f32::NAN),
+            Err(Error::OutOfRange { .. })
+        ));
+    }
+
+    /// Zero is a valid setpoint; only values below it are invalid.
+    #[test]
+    fn zero_is_a_valid_value() {
+        assert!(check(Parameter::Voltage, 0.0, 5.0).is_ok());
+        assert!(matches!(
+            check(Parameter::Voltage, -0.001, 5.0),
+            Err(Error::Invalid { .. })
+        ));
+    }
+
+    /// A change within the read-back tolerance counts as unchanged, so it is not checked
+    /// against the bound.
+    #[test]
+    fn change_within_tolerance_is_unchanged() {
+        let tolerance = Parameter::OverVoltage.tolerance();
+        let wanted = ProtectionLimits {
+            over_voltage: tolerance,
+            ..THRESHOLDS
+        };
+        let bounds = ProtectionLimits {
+            over_voltage: tolerance / 2.0,
+            ..THRESHOLDS
+        };
+
+        assert!(
+            check_protection(&wanted, &THRESHOLDS, &bounds, &ControlPolicy::UNRESTRICTED).is_ok()
+        );
+    }
+
+    /// Slots outside 1 to 6 are refused by the policy itself, before any register lookup.
+    #[test]
+    fn slot_outside_the_presets_is_refused() {
+        assert!(check_slot(1).is_ok());
+        assert!(check_slot(6).is_ok());
+
+        for slot in [0, 7] {
+            assert!(
+                matches!(
+                    check_slot(slot),
+                    Err(Error::OutOfRange {
+                        parameter: Parameter::PresetSlot,
+                        ..
+                    })
+                ),
+                "{slot}"
+            );
+        }
+    }
+}
+
+/// Bounded proofs of the safety rules, checked by `cargo kani` (`task kani`).
+#[cfg(kani)]
+mod proofs;

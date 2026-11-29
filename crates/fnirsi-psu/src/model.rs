@@ -230,6 +230,28 @@ mod tests {
         }
     }
 
+    /// The firmware quirks hold for the IPS3608 only; the other models report plainly.
+    #[test]
+    fn quirks_belong_to_the_ips3608() {
+        let others = [
+            Model::Dps150,
+            Model::Dps150P,
+            Model::Unknown("X".to_owned()),
+        ];
+
+        assert!(Model::Ips3608.snapshot_input_is_nominal());
+        assert!(Model::Ips3608.ignores_under_voltage_threshold());
+        assert!(Model::Ips3608.preset_write_selects_protection());
+        assert_eq!(Model::Ips3608.factory_over_power(), Some(295.2));
+
+        for model in others {
+            assert!(!model.snapshot_input_is_nominal(), "{model}");
+            assert!(!model.ignores_under_voltage_threshold(), "{model}");
+            assert!(!model.preset_write_selects_protection(), "{model}");
+            assert_eq!(model.factory_over_power(), None, "{model}");
+        }
+    }
+
     /// Unknown names are kept and carry no rating.
     #[test]
     fn keeps_unknown_names() {

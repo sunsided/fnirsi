@@ -5,6 +5,7 @@ mod emergency;
 mod fixtures;
 mod policy;
 mod policy_properties;
+mod write_properties;
 mod writes;
 
 use std::time::Duration;

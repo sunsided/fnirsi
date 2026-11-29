@@ -297,3 +297,19 @@ fn reports_the_measured_input_voltage() {
     assert_close(psu.state().expect("state reads").input_voltage, 46.3);
     assert_close(psu.cached().input_voltage, 46.3);
 }
+
+/// A threshold that differs by no more than the read-back tolerance is not written.
+#[test]
+fn threshold_within_tolerance_is_not_written() {
+    let mut simulator = Simulator::default();
+    simulator.poke(Register::OverVoltage, &0.0f32.to_le_bytes());
+    let mut psu = connect(&mut simulator);
+    psu.set_protection(ProtectionUpdate {
+        over_voltage: Some(0.011),
+        ..ProtectionUpdate::default()
+    })
+    .expect("a change within tolerance is accepted");
+    drop(psu);
+
+    assert_eq!(written(&simulator), []);
+}

@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use fnirsi_psu::protocol::Register;
 use fnirsi_psu::sim::Simulator;
 use fnirsi_psu::{ControlPolicy, Error, Event, Model, Psu};
 
@@ -138,4 +139,77 @@ fn unknown_model_is_read_only() {
     drop(psu);
 
     assert_eq!(simulator.writes().len(), 1);
+}
+
+/// Echoed host frames are not taken as replies, even for the register that was asked for.
+#[test]
+fn ignores_echoed_requests() {
+    let mut simulator = Simulator::default();
+    simulator.faults.echo_requests = true;
+    let mut psu = connect(&mut simulator);
+
+    assert_eq!(psu.info().model, Model::Ips3608);
+    assert_close(psu.state().expect("state is read").set_voltage, 5.0);
+}
+
+/// A state read without a change in protection raises no protection event.
+#[test]
+fn unchanged_protection_raises_no_event() {
+    let mut simulator = Simulator::default();
+    let mut psu = connect(&mut simulator);
+    psu.state().expect("state is read");
+    let events = psu.poll(Duration::ZERO).expect("poll succeeds");
+
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::Protection(_))),
+        "{events:?}"
+    );
+}
+
+/// Events queue up until they are polled; none is lost below the queue limit.
+#[test]
+fn keeps_every_event_until_polled() {
+    let mut simulator = Simulator::default();
+    simulator.faults.telemetry_before_reply = true;
+    let mut psu = connect(&mut simulator);
+    psu.state().expect("state is read");
+    psu.state().expect("state is read");
+    let telemetry = psu
+        .poll(Duration::ZERO)
+        .expect("poll succeeds")
+        .into_iter()
+        .filter(|event| matches!(event, Event::Telemetry(_)))
+        .count();
+
+    assert!(telemetry >= 2, "{telemetry} telemetry events");
+}
+
+/// A telemetry read returns the measurements the device reports.
+#[test]
+fn reads_telemetry() {
+    let mut simulator = Simulator::default();
+    let payload: Vec<u8> = [12.0f32, 0.5, 6.0]
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect();
+    simulator.poke(Register::Measurements, &payload);
+    let measurements = connect(&mut simulator)
+        .telemetry()
+        .expect("telemetry is read");
+
+    assert_close(measurements.voltage, 12.0);
+    assert_close(measurements.current, 0.5);
+    assert_close(measurements.power, 6.0);
+}
+
+/// After an explicit close the device answers nothing more.
+#[test]
+fn close_ends_the_session_at_once() {
+    let mut simulator = Simulator::default();
+    let mut psu = connect(&mut simulator);
+    psu.close().expect("close frame is written");
+
+    assert!(matches!(psu.state(), Err(Error::Timeout { .. })));
 }

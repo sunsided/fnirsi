@@ -76,3 +76,80 @@ pub(crate) fn text(payload: &[u8]) -> String {
         .trim_matches(|c: char| c.is_whitespace() || c == '\0')
         .to_owned()
 }
+
+#[cfg(test)]
+mod tests {
+    use fnirsi_protocol::Mode;
+
+    use super::*;
+
+    /// Returns a snapshot with every value zero.
+    fn zeroed() -> Snapshot {
+        Snapshot::parse(&[0; Snapshot::LEN]).expect("a zeroed payload has the full length")
+    }
+
+    /// Every cached register lands in its snapshot field.
+    #[test]
+    fn applies_each_cached_register() {
+        let mut snapshot = zeroed();
+        let float = |value: f32| value.to_le_bytes();
+        let floats = [
+            (Register::InputVoltage, 45.5),
+            (Register::SetVoltage, 3.3),
+            (Register::SetCurrent, 0.25),
+            (Register::Temperature, 31.0),
+            (Register::MaxVoltage, 36.0),
+            (Register::MaxCurrent, 8.2),
+        ];
+
+        for (register, value) in floats {
+            let event = apply(&mut snapshot, register.into(), &float(value));
+            assert_eq!(event, Ok(None), "{register:?}");
+        }
+
+        assert_eq!(
+            apply(&mut snapshot, Register::Output.into(), &[1]),
+            Ok(None)
+        );
+        assert_eq!(apply(&mut snapshot, Register::Mode.into(), &[1]), Ok(None));
+
+        assert_eq!(snapshot.input_voltage, 45.5);
+        assert_eq!(snapshot.set_voltage, 3.3);
+        assert_eq!(snapshot.set_current, 0.25);
+        assert_eq!(snapshot.temperature, 31.0);
+        assert_eq!(snapshot.max_voltage, 36.0);
+        assert_eq!(snapshot.max_current, 8.2);
+        assert!(snapshot.output);
+        assert_eq!(snapshot.mode, Mode::ConstantVoltage);
+    }
+
+    /// Output byte 0 means off.
+    #[test]
+    fn output_zero_is_off() {
+        let mut snapshot = zeroed();
+        snapshot.output = true;
+
+        apply(&mut snapshot, Register::Output.into(), &[0]).expect("one byte is enough");
+
+        assert!(!snapshot.output);
+    }
+
+    /// A protection state is an event only when it changes.
+    #[test]
+    fn protection_state_is_an_event_only_on_change() {
+        let mut snapshot = zeroed();
+        let register = u8::from(Register::ProtectionState);
+        let tripped = Some(Event::Protection(ProtectionState::OverCurrent));
+
+        assert_eq!(apply(&mut snapshot, register, &[2]), Ok(tripped));
+        assert_eq!(snapshot.protection_state, ProtectionState::OverCurrent);
+        assert_eq!(apply(&mut snapshot, register, &[2]), Ok(None));
+    }
+
+    /// Identity text loses surrounding whitespace and NUL padding, in any mix.
+    #[test]
+    fn text_trims_whitespace_and_nul_padding() {
+        assert_eq!(text(b" IPS3608\0 \0"), "IPS3608");
+        assert_eq!(text(b"\0V1.3\n"), "V1.3");
+    }
+}

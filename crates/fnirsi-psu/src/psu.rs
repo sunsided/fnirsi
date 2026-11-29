@@ -397,7 +397,7 @@ impl<T: Transport> Psu<T> {
             .into_iter()
             .zip(protection_values(&before.protection))
         {
-            if (value - old).abs() > parameter.tolerance() {
+            if parameter.differs(value, old) {
                 self.session.write_f32(register.into(), value)?;
             }
         }
@@ -618,13 +618,11 @@ fn require_zero(parameter: Parameter, actual: f32) -> Result<(), Error> {
 /// written, which always passes. A NaN read-back never matches.
 fn verify(parameter: Parameter, expected: Option<f32>, actual: f32) -> Result<(), Error> {
     match expected {
-        Some(expected) if actual.is_nan() || (expected - actual).abs() > parameter.tolerance() => {
-            Err(Error::ReadbackMismatch {
-                parameter,
-                expected,
-                actual,
-            })
-        }
+        Some(expected) if parameter.differs(expected, actual) => Err(Error::ReadbackMismatch {
+            parameter,
+            expected,
+            actual,
+        }),
         _ => Ok(()),
     }
 }

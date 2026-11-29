@@ -285,3 +285,7 @@ mod tests {
         assert_eq!(Mode::from(2), Mode::Unknown(2));
     }
 }
+
+/// Bounded proofs of the payload readers, checked by `cargo kani` (`task kani`).
+#[cfg(kani)]
+mod proofs;
