@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2](https://github.com/sunsided/fnirsi/compare/fnirsi-v0.1.1...fnirsi-v0.1.2) - 2026-11-29
+
+### Added
+
+- Allow pinning workbench devices by their device address
+
+### Changed
+
+- Show a screenshot of the terminal UI in the README
+- Make clearing a trip safe when the off write fails
+- Clear trips from the CLI and TUI and confirm switching on after one
+- Explain the limits of address pinning and name a missing address
+
 ## [0.1.1](https://github.com/sunsided/fnirsi/compare/fnirsi-v0.1.0...fnirsi-v0.1.1) - 2026-11-28
 
 ### Added
