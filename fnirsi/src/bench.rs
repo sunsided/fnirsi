@@ -4,6 +4,10 @@
 //! device is pinned by its USB serial number, by the device address set on its front
 //! panel, or by both, so a name always means the same unit, no matter which port it is
 //! plugged into or in which order the ports enumerate.
+//!
+//! With a serial, the address is only a check after connecting: the serial alone picks
+//! the port, and that port is not asked for its address. Ambiguity between supplies that
+//! report the same address is therefore detected for entries without a serial only.
 
 use std::collections::HashSet;
 use std::path::Path;

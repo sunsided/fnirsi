@@ -25,6 +25,8 @@ record Device:
   # Device address set on the front panel (System settings, Device Address). Without a
   # serial, every attached supply is asked for its address; with one, the address is
   # checked after connecting. A different address is refused before anything is written.
+  # An address alone is a weaker pin than a serial: anyone can change it on the panel.
+  # The range is that of the snapshot byte; the panel's own upper limit is unverified.
   address?: u8 @range(1..)
   # Expected content of the model register, for example IPS3608. A different model is
   # refused before anything is written.

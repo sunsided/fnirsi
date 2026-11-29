@@ -143,7 +143,11 @@ impl Target {
     /// Fails if the device is not attached or its port cannot be opened.
     pub fn open(&self) -> Result<Link> {
         let Some(port) = &self.port else {
-            return Err(format!("{}: {} is not attached", self.name, self.pin_text()).into());
+            let reason = match (&self.serial, self.address) {
+                (None, Some(address)) => format!("no attached supply reports address {address}"),
+                _ => format!("{} is not attached", self.pin_text()),
+            };
+            return Err(format!("{}: {reason}", self.name).into());
         };
 
         if port == SIMULATOR_PORT {
@@ -576,7 +580,7 @@ mod tests {
                 .map(drop)
                 .expect_err("absent")
                 .to_string()
-                .contains("address 5")
+                .contains("no attached supply reports address 5")
         );
         assert!(
             error.to_string().contains("could not ask /dev/ttyACM1"),
