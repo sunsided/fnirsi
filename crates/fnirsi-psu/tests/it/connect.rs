@@ -144,8 +144,7 @@ fn unknown_model_is_read_only() {
 /// Echoed host frames are not taken as replies, even for the register that was asked for.
 #[test]
 fn ignores_echoed_requests() {
-    let mut simulator = Simulator::default();
-    simulator.faults.echo_requests = true;
+    let mut simulator = Simulator::default().with_echoed_requests();
     let mut psu = connect(&mut simulator);
 
     assert_eq!(psu.info().model, Model::Ips3608);

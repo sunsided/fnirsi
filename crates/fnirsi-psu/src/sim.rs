@@ -22,10 +22,6 @@ const MEASURED_VOLTAGE: usize = 12;
 
 /// Ways to make the simulated device misbehave.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag is an independent fault that a test turns on alone"
-)]
 pub struct Faults {
     /// Ignore every write, as a device does when frames follow each other too fast.
     pub drop_writes: bool,
@@ -35,8 +31,6 @@ pub struct Faults {
     pub telemetry_before_reply: bool,
     /// Hand out at most this many bytes per read. Zero means no limit.
     pub max_read: usize,
-    /// Send every frame from the host back before the answer, as a loopback adapter does.
-    pub echo_requests: bool,
 }
 
 /// A simulated IPS3608 or DPS-150 behind the [`Transport`] trait.
@@ -61,6 +55,8 @@ pub struct Simulator {
     /// Whether a latched trip survives switching the output on, as an over-temperature
     /// trip does while the device is still hot.
     sticky_trips: bool,
+    /// Whether every frame from the host comes back before the answer.
+    echo_requests: bool,
     /// Injected misbehaviour.
     pub faults: Faults,
 }
@@ -87,6 +83,7 @@ impl Simulator {
             telemetry_period: None,
             last_push: Instant::now(),
             sticky_trips: false,
+            echo_requests: false,
             faults: Faults::default(),
         };
         let floats: [(Register, f32); 20] = [
@@ -126,6 +123,13 @@ impl Simulator {
     #[must_use]
     pub const fn with_telemetry(mut self, period: Duration) -> Self {
         self.telemetry_period = Some(period);
+        self
+    }
+
+    /// Sends every frame from the host back before the answer, as a loopback adapter does.
+    #[must_use]
+    pub const fn with_echoed_requests(mut self) -> Self {
+        self.echo_requests = true;
         self
     }
 
@@ -310,7 +314,7 @@ impl Simulator {
 
 impl Transport for Simulator {
     fn write_all(&mut self, data: &[u8]) -> Result<(), TransportError> {
-        if self.faults.echo_requests {
+        if self.echo_requests {
             self.outbox.extend(data);
         }
 
