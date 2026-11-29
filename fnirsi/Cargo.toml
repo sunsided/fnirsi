@@ -1,7 +1,7 @@
 [package]
 name = "fnirsi"
 description = "Command line, terminal UI and MCP server for FNIRSI IPS3608 / DPS-150 power supplies"
-version = "0.1.4"
+version = "0.1.5"
 edition.workspace = true
 # novafile needs 1.95; the library crates keep the workspace MSRV.
 rust-version = "1.95"

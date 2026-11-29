@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.5](https://github.com/sunsided/fnirsi/compare/fnirsi-v0.1.4...fnirsi-v0.1.5) - 2026-11-29
+
+### Changed
+
+- Make the new tests check what their names claim
+- Cover the binary's commands, selection, MCP tools and TUI with tests
+- Close the gaps found by the safety audit
+
 ## [0.1.4](https://github.com/sunsided/fnirsi/compare/fnirsi-v0.1.3...fnirsi-v0.1.4) - 2026-11-29
 
 ### Changed

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3](https://github.com/sunsided/fnirsi/compare/fnirsi-protocol-v0.1.2...fnirsi-protocol-v0.1.3) - 2026-11-29
+
+### Changed
+
+- Prove the policy checks with Kani and close the library's mutation gaps
+
 ## [0.1.2](https://github.com/sunsided/fnirsi/compare/fnirsi-protocol-v0.1.1...fnirsi-protocol-v0.1.2) - 2026-11-29
 
 ### Changed

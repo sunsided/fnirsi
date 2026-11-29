@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3](https://github.com/sunsided/fnirsi/compare/fnirsi-psu-v0.2.2...fnirsi-psu-v0.2.3) - 2026-11-29
+
+### Changed
+
+- Turn request echoes on through a simulator builder
+- Prove the policy checks with Kani and close the library's mutation gaps
+- Close the gaps found by the safety audit
+
 ## [0.2.2](https://github.com/sunsided/fnirsi/compare/fnirsi-psu-v0.2.1...fnirsi-psu-v0.2.2) - 2026-11-29
 
 ### Changed
