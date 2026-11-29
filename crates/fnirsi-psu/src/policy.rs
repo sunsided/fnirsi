@@ -87,7 +87,9 @@ pub enum Action {
 ///   of range by someone else can be brought into range one at a time.
 /// - While the output is on, and when it is switched on, the product of the setpoints
 ///   stays within the power limit. With the output off the product is not checked.
-/// - Protection thresholds that change stay within the bounds the device reports.
+/// - Protection thresholds that change stay within the bounds the device reports. The
+///   over-voltage, over-current and over-power thresholds are not raised above the policy
+///   limit on voltage, current and power; lowering them is always allowed.
 /// - The output is switched on only if the policy allows it and no protection has tripped.
 /// - Storing a preset is refused while the output is on if, on this model, it changes the
 ///   enforced protection thresholds.
@@ -122,9 +124,12 @@ pub fn validate(
         Action::OutputOff | Action::ClearProtection => Ok(()),
         Action::Setpoints { voltage, current } => limits.check_change(voltage, current, state),
         Action::OutputOn => check_output_on(&limits, policy, state),
-        Action::Protection(thresholds) => {
-            check_protection(&thresholds, &state.protection, &capabilities.protection_max)
-        }
+        Action::Protection(thresholds) => check_protection(
+            &thresholds,
+            &state.protection,
+            &capabilities.protection_max,
+            policy,
+        ),
         Action::Preset {
             slot,
             voltage,
@@ -160,12 +165,12 @@ impl Limits {
     /// Combines the device's capabilities with the operator's policy.
     fn new(capabilities: &Capabilities, policy: &ControlPolicy) -> Self {
         Self {
-            voltage: capabilities.max_voltage.min(policy.max_voltage),
-            current: capabilities.max_current.min(policy.max_current),
-            power: capabilities
-                .max_power
-                .unwrap_or(f32::INFINITY)
-                .min(policy.max_power),
+            voltage: lower(capabilities.max_voltage, policy.max_voltage),
+            current: lower(capabilities.max_current, policy.max_current),
+            power: lower(
+                capabilities.max_power.unwrap_or(f32::INFINITY),
+                policy.max_power,
+            ),
         }
     }
 
@@ -203,6 +208,18 @@ impl Limits {
             state.set_voltage * state.set_current,
             self.power,
         )
+    }
+}
+
+/// Returns the lower of a device limit and a policy limit.
+///
+/// A NaN policy limit is no limit the operator can have meant, so it allows nothing above
+/// zero. `f32::min` alone would ignore it and leave only the device limit.
+fn lower(device: f32, policy: f32) -> f32 {
+    if policy.is_nan() {
+        0.0
+    } else {
+        device.min(policy)
     }
 }
 
@@ -252,51 +269,69 @@ fn check_output_on(limits: &Limits, policy: &ControlPolicy, state: &Snapshot) ->
 ///
 /// A threshold equal to the one already on the device passes. Real units ship with
 /// values above their own reported bound, for example 295.2 W against 288 W.
+///
+/// The over-voltage, over-current and over-power thresholds are the backstop behind the
+/// policy limits on voltage, current and power: they may be lowered, but not raised above
+/// the policy limit.
 fn check_protection(
     thresholds: &ProtectionLimits,
     current: &ProtectionLimits,
     bounds: &ProtectionLimits,
+    policy: &ControlPolicy,
 ) -> Result<(), Error> {
-    let checks = [
-        (
-            Parameter::OverVoltage,
-            thresholds.over_voltage,
-            current.over_voltage,
-            bounds.over_voltage,
-        ),
-        (
-            Parameter::OverCurrent,
-            thresholds.over_current,
-            current.over_current,
-            bounds.over_current,
-        ),
-        (
-            Parameter::OverPower,
-            thresholds.over_power,
-            current.over_power,
-            bounds.over_power,
-        ),
-        (
-            Parameter::OverTemperature,
-            thresholds.over_temperature,
-            current.over_temperature,
-            bounds.over_temperature,
-        ),
-        (
-            Parameter::UnderVoltage,
-            thresholds.under_voltage,
-            current.under_voltage,
-            bounds.under_voltage,
-        ),
+    let backstops = [
+        policy.max_voltage,
+        policy.max_current,
+        policy.max_power,
+        f32::INFINITY,
+        f32::INFINITY,
     ];
+    let checks = protection_values(thresholds)
+        .into_iter()
+        .zip(protection_values(current))
+        .zip(protection_values(bounds))
+        .zip(backstops);
 
-    for (parameter, requested, existing, maximum) in checks {
-        if (requested - existing).abs() > parameter.tolerance() {
+    for ((((_, parameter, requested), (_, _, existing)), (_, _, bound)), backstop) in checks {
+        // NaN compares unequal to nothing, so it would pass as unchanged; check it instead.
+        if requested.is_nan() || (requested - existing).abs() > parameter.tolerance() {
+            let maximum = if requested > existing {
+                lower(bound, backstop)
+            } else {
+                bound
+            };
             check(parameter, requested, maximum)?;
         }
     }
 
     Ok(())
+}
+
+/// Lists the protection thresholds with their registers, in register order.
+pub(crate) fn protection_values(limits: &ProtectionLimits) -> [(Register, Parameter, f32); 5] {
+    [
+        (
+            Register::OverVoltage,
+            Parameter::OverVoltage,
+            limits.over_voltage,
+        ),
+        (
+            Register::OverCurrent,
+            Parameter::OverCurrent,
+            limits.over_current,
+        ),
+        (Register::OverPower, Parameter::OverPower, limits.over_power),
+        (
+            Register::OverTemperature,
+            Parameter::OverTemperature,
+            limits.over_temperature,
+        ),
+        (
+            Register::UnderVoltage,
+            Parameter::UnderVoltage,
+            limits.under_voltage,
+        ),
+    ]
 }
 
 /// Checks that `slot` names one of the preset slots.

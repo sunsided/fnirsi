@@ -2,7 +2,7 @@
 
 use fnirsi_psu::protocol::Register;
 use fnirsi_psu::sim::Simulator;
-use fnirsi_psu::{Error, Parameter, ProtectionLimits, ProtectionState};
+use fnirsi_psu::{Error, Parameter, ProtectionState, ProtectionUpdate};
 
 use crate::{assert_close, connect};
 
@@ -95,9 +95,9 @@ fn switches_output() {
 fn writes_changed_protection_thresholds_only() {
     let mut simulator = Simulator::default();
     let mut psu = connect(&mut simulator);
-    let thresholds = ProtectionLimits {
-        over_current: 2.5,
-        ..psu.state().expect("state is read").protection
+    let thresholds = ProtectionUpdate {
+        over_current: Some(2.5),
+        ..ProtectionUpdate::default()
     };
     psu.set_protection(thresholds)
         .expect("thresholds are accepted");

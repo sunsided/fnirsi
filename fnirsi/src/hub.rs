@@ -321,16 +321,20 @@ impl Worker {
         let mut refresh_at = Instant::now();
 
         while !self.shutdown.load(Ordering::Relaxed) {
-            loop {
-                match self.queue.try_recv() {
-                    Ok(Task::Run(job)) => job(Ok(psu)),
-                    Ok(Task::Off(reply)) => {
+            let (tasks, open) = self.take_queued(None);
+
+            for task in tasks {
+                match task {
+                    Task::Run(job) => job(Ok(psu)),
+                    Task::Off(reply) => {
                         let outcome = psu.set_output(false);
                         let _ = reply.send(outcome.map_err(Into::into));
                     }
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Disconnected) => return "stopped".to_owned(),
                 }
+            }
+
+            if !open {
+                return "stopped".to_owned();
             }
 
             if let Err(error) = self.observe(psu, &mut refresh_at) {
@@ -365,15 +369,45 @@ impl Worker {
         let retry_at = Instant::now() + RETRY;
 
         while !self.shutdown.load(Ordering::Relaxed) && Instant::now() < retry_at {
-            match self.queue.recv_timeout(LISTEN) {
-                Ok(Task::Run(job)) => job(Err(&self.offline_reason())),
-                Ok(Task::Off(reply)) => {
-                    let _ = reply.send(self.off_without_connection());
-                }
-                Err(RecvTimeoutError::Timeout) => {}
+            let first = match self.queue.recv_timeout(LISTEN) {
+                Ok(task) => task,
+                Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => return,
+            };
+            let (tasks, open) = self.take_queued(Some(first));
+
+            for task in tasks {
+                match task {
+                    Task::Run(job) => job(Err(&self.offline_reason())),
+                    Task::Off(reply) => {
+                        let _ = reply.send(self.off_without_connection());
+                    }
+                }
+            }
+
+            if !open {
+                return;
             }
         }
+    }
+
+    /// Takes `first` and every task already queued, the output-off requests first.
+    ///
+    /// A job that runs cannot be interrupted, but an emergency stop must not also wait
+    /// for the jobs queued before it. Returns `false` once the hub has gone away.
+    fn take_queued(&self, first: Option<Task>) -> (Vec<Task>, bool) {
+        let mut tasks: Vec<Task> = first.into_iter().collect();
+        let open = loop {
+            match self.queue.try_recv() {
+                Ok(task) => tasks.push(task),
+                Err(TryRecvError::Empty) => break true,
+                Err(TryRecvError::Disconnected) => break false,
+            }
+        };
+        // Stable, so the offs and the jobs each keep their order.
+        tasks.sort_by_key(|task| matches!(task, Task::Run(_)));
+
+        (tasks, open)
     }
 
     /// Tries to switch the output off on a device that is marked offline.
@@ -480,6 +514,36 @@ mod tests {
         assert!(wait(&device.request(tight, |psu| psu.set_voltage(6.0))).is_err());
         assert!(
             wait(&device.request(ControlPolicy::default(), |psu| psu.set_voltage(6.0))).is_ok()
+        );
+    }
+
+    /// An off request overtakes the jobs queued before it.
+    #[test]
+    fn off_overtakes_queued_jobs() {
+        let hub = hub();
+        let policy = ControlPolicy::default();
+        let device = hub.find(Some("a")).expect("exists");
+        wait(&device.request(policy, |psu| {
+            psu.set_setpoints(Some(3.3), Some(0.1))?;
+            psu.set_output(true)
+        }))
+        .expect("output on");
+
+        // Hold the worker in a job so that the next two requests queue up behind it.
+        let (release, gate) = mpsc::channel::<()>();
+        let blocker = device.request(policy, move |_| {
+            let _ = gate.recv();
+            Ok(())
+        });
+        let queued = device.request(policy, |psu| Ok(psu.state()?.output));
+        let off = device.off();
+        release.send(()).expect("worker waits");
+
+        wait(&blocker).expect("blocker ran");
+        wait(&off).expect("off");
+        assert!(
+            !wait(&queued).expect("job ran"),
+            "the job ran before the off"
         );
     }
 

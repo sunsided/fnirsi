@@ -2,7 +2,7 @@
 
 use fnirsi_psu::protocol::Register;
 use fnirsi_psu::sim::Simulator;
-use fnirsi_psu::{ControlPolicy, Error, Parameter, ProtectionLimits, ProtectionState, Psu};
+use fnirsi_psu::{ControlPolicy, Error, Parameter, ProtectionState, ProtectionUpdate, Psu};
 
 use crate::{connect, fast};
 
@@ -162,9 +162,9 @@ fn tripped_protection_blocks_output_on() {
 fn refuses_threshold_above_device_bound() {
     let mut simulator = Simulator::default();
     let mut psu = connect(&mut simulator);
-    let thresholds = ProtectionLimits {
-        over_voltage: 40.0,
-        ..psu.state().expect("state is read").protection
+    let thresholds = ProtectionUpdate {
+        over_voltage: Some(40.0),
+        ..ProtectionUpdate::default()
     };
 
     assert!(matches!(
@@ -176,15 +176,79 @@ fn refuses_threshold_above_device_bound() {
     ));
 }
 
+/// OVP, OCP and OPP may be lowered below the policy limits, but not raised above them.
+#[test]
+fn protection_cannot_be_raised_past_the_policy() {
+    let mut simulator = Simulator::default();
+    let mut psu = connect_with(&mut simulator, BENCH);
+    let current = |amps| ProtectionUpdate {
+        over_current: Some(amps),
+        ..ProtectionUpdate::default()
+    };
+
+    psu.set_protection(current(0.1))
+        .expect("lowering is allowed");
+    psu.set_protection(current(0.4))
+        .expect("raising within the policy is allowed");
+    assert!(matches!(
+        psu.set_protection(current(2.0)),
+        Err(Error::OutOfRange {
+            parameter: Parameter::OverCurrent,
+            ..
+        })
+    ));
+}
+
+/// A NaN threshold is refused, not taken as unchanged and reported as success.
+#[test]
+fn refuses_nan_threshold() {
+    let mut simulator = Simulator::default();
+    let mut psu = connect(&mut simulator);
+    let thresholds = ProtectionUpdate {
+        over_current: Some(f32::NAN),
+        ..ProtectionUpdate::default()
+    };
+
+    assert!(matches!(
+        psu.set_protection(thresholds),
+        Err(Error::Invalid {
+            parameter: Parameter::OverCurrent,
+            ..
+        })
+    ));
+    drop(psu);
+    assert_eq!(simulator.writes(), []);
+}
+
+/// A NaN policy limit allows nothing; it is not read as "no limit".
+#[test]
+fn nan_policy_limit_refuses_writes() {
+    let mut simulator = Simulator::default();
+    let policy = ControlPolicy {
+        max_voltage: f32::NAN,
+        ..ControlPolicy::UNRESTRICTED
+    };
+    let result = connect_with(&mut simulator, policy).set_voltage(30.0);
+
+    assert!(matches!(
+        result,
+        Err(Error::OutOfRange {
+            parameter: Parameter::Voltage,
+            ..
+        })
+    ));
+    assert_eq!(simulator.writes(), []);
+}
+
 /// A threshold already above the device's bound does not block changing another one.
 #[test]
 fn existing_threshold_above_bound_is_tolerated() {
     let mut simulator = Simulator::default();
     simulator.poke(Register::OverPower, &310.0f32.to_le_bytes());
     let mut psu = connect(&mut simulator);
-    let thresholds = ProtectionLimits {
-        over_current: 1.0,
-        ..psu.state().expect("state is read").protection
+    let thresholds = ProtectionUpdate {
+        over_current: Some(1.0),
+        ..ProtectionUpdate::default()
     };
     psu.set_protection(thresholds)
         .expect("only the changed threshold is checked");

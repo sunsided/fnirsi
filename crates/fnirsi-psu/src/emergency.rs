@@ -2,9 +2,10 @@
 
 use std::thread;
 
-use fnirsi_protocol::{Register, Snapshot};
+use fnirsi_protocol::Register;
 
-use crate::error::{Error, Parameter, ProtocolError};
+use crate::error::{Error, Parameter};
+use crate::psu::read_snapshot;
 use crate::session::{Session, Timing};
 use crate::transport::Transport;
 
@@ -58,12 +59,7 @@ fn fire_off<T: Transport>(mut session: Session<T>) -> Result<Session<T>, Error> 
 
 /// Reads the snapshot and checks that the output is off. Closes the session on return.
 fn confirm_off<T: Transport>(mut session: Session<T>) -> Result<(), Error> {
-    let register = u8::from(Register::Snapshot);
-    let payload = session.request(register)?;
-    let snapshot =
-        Snapshot::parse(&payload).map_err(|source| ProtocolError::Payload { register, source })?;
-
-    if snapshot.output {
+    if read_snapshot(&mut session)?.output {
         return Err(Error::ReadbackMismatch {
             parameter: Parameter::Output,
             expected: 0.0,
