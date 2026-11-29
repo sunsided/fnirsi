@@ -294,7 +294,12 @@ pub fn bench_apply(targets: &[Target], limits: ControlPolicy, json: bool) -> Res
         connected.push((target, psu));
     }
 
-    for (target, psu) in &mut connected {
+    apply(&mut connected, json)
+}
+
+/// Writes the setpoints of each checked target to its device and prints the state.
+fn apply(connected: &mut [(&Target, Psu<Link>)], json: bool) -> Result<()> {
+    for (target, psu) in connected {
         if target.setpoints != Setpoints::default() {
             psu.set_setpoints(target.setpoints.voltage, target.setpoints.current)
                 .map_err(|error| format!("{}: {error}", target.name))?;
@@ -335,13 +340,184 @@ fn preflight(target: &Target, psu: &mut Psu<Link>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex, PoisonError};
+
+    use fnirsi_psu::protocol::Register;
+    use fnirsi_psu::sim::Simulator;
+    use fnirsi_psu::{Config, Snapshot, Transport, TransportError};
+
     use super::*;
     use crate::bench::Bench;
+    use crate::cli::{PresetCommand, ProtectArgs, SetArgs};
     use crate::select;
+
+    /// A simulator the test keeps a handle on while a command owns the connection.
+    #[derive(Clone, Default)]
+    struct Shared(Arc<Mutex<Simulator>>);
+
+    impl Shared {
+        /// Returns the state the simulated device holds now.
+        fn snapshot(&self) -> Snapshot {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .snapshot()
+        }
+
+        /// Connects to the simulator without delays and without limits.
+        fn connect(&self) -> Psu<Link> {
+            let timing = Timing {
+                session_settle: Duration::ZERO,
+                set_settle: Duration::ZERO,
+                response_timeout: Duration::from_millis(50),
+            };
+            let config = Config {
+                policy: ControlPolicy::UNRESTRICTED,
+                timing,
+            };
+
+            let link: Link = Box::new(self.clone());
+
+            Psu::connect(link, config).expect("simulator connects")
+        }
+    }
+
+    impl Transport for Shared {
+        fn write_all(&mut self, data: &[u8]) -> std::result::Result<(), TransportError> {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .write_all(data)
+        }
+
+        fn read(&mut self, buf: &mut [u8]) -> std::result::Result<usize, TransportError> {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .read(buf)
+        }
+    }
 
     /// Resolves the devices of a bench text without any attached port.
     fn targets(text: &str) -> Vec<Target> {
         select::from_bench(&Bench::parse(text).expect("valid bench"), None, &[]).expect("resolves")
+    }
+
+    /// Each one-shot command changes the device as its name says.
+    #[test]
+    fn commands_change_the_device() {
+        let sim = Shared::default();
+        let mut psu = sim.connect();
+        let set = SetArgs {
+            voltage: Some(3.3),
+            current: Some(0.2),
+        };
+        let protect = ProtectArgs {
+            ovp: None,
+            ocp: Some(2.5),
+            opp: None,
+            otp: None,
+            lvp: None,
+        };
+        let preset = PresetCommand::Set {
+            slot: 3,
+            voltage: 12.0,
+            current: 0.5,
+        };
+
+        super::set(&mut psu, true, &set).expect("set");
+        super::protect(&mut psu, true, &protect).expect("protect");
+        super::preset(&mut psu, true, &preset).expect("preset");
+        super::brightness(&mut psu, true, 14).expect("brightness");
+        super::volume(&mut psu, true, 7).expect("volume");
+        let state = sim.snapshot();
+
+        assert!((state.set_voltage - 3.3).abs() < 0.01);
+        assert!((state.set_current - 0.2).abs() < 0.001);
+        assert!((state.protection.over_current - 2.5).abs() < 0.001);
+        assert!((state.presets[2].voltage - 12.0).abs() < 0.01);
+        assert_eq!((state.brightness, state.volume), (14, 7));
+    }
+
+    /// `output on` switches on and `output off` switches off.
+    #[test]
+    fn output_follows_the_switch() {
+        let sim = Shared::default();
+        let mut psu = sim.connect();
+
+        output(&mut psu, true, Switch::On).expect("on");
+        assert!(sim.snapshot().output);
+        output(&mut psu, true, Switch::Off).expect("off");
+        assert!(!sim.snapshot().output);
+    }
+
+    /// `clear` clears a latched trip and leaves the output off.
+    #[test]
+    fn clear_clears_the_trip() {
+        let sim = Shared::default();
+        sim.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .poke(Register::ProtectionState, &[1]);
+        let mut psu = sim.connect();
+        clear(&mut psu, true).expect("cleared");
+        let state = sim.snapshot();
+
+        assert_eq!(state.protection_state, fnirsi_psu::ProtectionState::Normal);
+        assert!(!state.output);
+    }
+
+    /// Preflight refuses setpoints for a device whose output is on, and lets a device
+    /// without setpoints pass whatever its state.
+    #[test]
+    fn preflight_refuses_a_live_output() {
+        let with_setpoints = &targets(
+            "devices:\n  - name: a\n    serial: \"sim:a\"\n    setpoints:\n      voltage: 3.3\n",
+        )[0];
+        let without = &targets("devices:\n  - name: b\n    serial: \"sim:b\"\n")[0];
+        let sim = Shared::default();
+        let mut psu = sim.connect();
+
+        assert!(preflight(with_setpoints, &mut psu).is_ok());
+        psu.set_output(true).expect("on");
+        assert!(
+            preflight(with_setpoints, &mut psu)
+                .expect_err("output on")
+                .to_string()
+                .contains("output is on")
+        );
+        assert!(preflight(without, &mut psu).is_ok());
+    }
+
+    /// Apply writes the setpoints of the file and leaves a device without any alone.
+    #[test]
+    fn apply_writes_the_file_setpoints() {
+        let bench = targets(
+            "devices:\n  - name: a\n    serial: \"sim:a\"\n    setpoints:\n      voltage: 3.3\n      current: 0.2\n  - name: b\n    serial: \"sim:b\"\n",
+        );
+        let (a, b) = (Shared::default(), Shared::default());
+        let mut connected = vec![(&bench[0], a.connect()), (&bench[1], b.connect())];
+        apply(&mut connected, true).expect("applied");
+
+        assert!((a.snapshot().set_voltage - 3.3).abs() < 0.01);
+        assert!((b.snapshot().set_voltage - 5.0).abs() < 0.01, "b keeps 5 V");
+    }
+
+    /// The bench check fails when a device of the file is missing, and passes otherwise.
+    #[test]
+    fn bench_check_reports_missing_devices() {
+        let attached = targets("devices:\n  - name: a\n    serial: \"sim:a\"\n");
+        let missing = targets(
+            "devices:\n  - name: a\n    serial: \"sim:a\"\n  - name: gone\n    serial: \"FFFF\"\n",
+        );
+
+        assert!(bench_check(&attached, true).is_ok());
+        assert!(
+            bench_check(&missing, true)
+                .expect_err("one missing")
+                .to_string()
+                .contains("1 of 2")
+        );
     }
 
     /// Simulated devices are switched off; a missing one fails the command.

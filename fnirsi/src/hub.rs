@@ -443,7 +443,7 @@ impl Worker {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use fnirsi_psu::ControlPolicy;
 
     use super::*;
@@ -451,7 +451,7 @@ mod tests {
     use crate::select;
 
     /// Starts a hub of two simulated devices and waits until both are online.
-    fn hub() -> Hub {
+    pub fn hub() -> Hub {
         let bench = Bench::parse(
             "devices:\n  - name: a\n    serial: \"sim:a\"\n  - name: b\n    serial: \"sim:b\"\n",
         )
@@ -517,6 +517,24 @@ mod tests {
         );
     }
 
+    /// The worker keeps publishing the state, so a change shows in the status.
+    #[test]
+    fn worker_publishes_state_changes() {
+        let hub = hub();
+        let device = hub.find(Some("a")).expect("exists");
+        wait(&device.request(ControlPolicy::default(), |psu| psu.set_voltage(7.5))).expect("set");
+        let deadline = Instant::now() + Duration::from_secs(10);
+
+        while device
+            .status()
+            .state
+            .is_none_or(|state| (state.set_voltage - 7.5).abs() > 0.01)
+        {
+            assert!(Instant::now() < deadline, "the new setpoint is published");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// An off request overtakes the jobs queued before it.
     #[test]
     fn off_overtakes_queued_jobs() {
@@ -568,6 +586,29 @@ mod tests {
         );
         assert!(matches!(device.status().reach, Reach::Offline(_)));
         assert!(hub.all_off().iter().all(|(_, outcome)| outcome.is_ok()));
+    }
+
+    /// Off on an offline device that is not attached reports the failure: the worker
+    /// really tries the port and does not claim success.
+    #[test]
+    fn offline_off_reports_a_missing_device() {
+        let bench =
+            Bench::parse("devices:\n  - name: gone\n    serial: \"FFFF\"\n").expect("valid bench");
+        let target = select::from_bench(&bench, None, &[])
+            .expect("resolves")
+            .remove(0);
+        let hub = Hub::start(vec![(target, ControlPolicy::default())]);
+        let outcomes = hub.all_off();
+
+        assert!(
+            outcomes[0]
+                .1
+                .as_ref()
+                .expect_err("not attached")
+                .to_string()
+                .contains("not attached"),
+            "{outcomes:?}"
+        );
     }
 
     /// A request to a stopped worker fails at once instead of waiting forever: the task

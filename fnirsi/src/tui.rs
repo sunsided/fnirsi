@@ -233,3 +233,146 @@ impl Session<'_> {
             .push((format!("{}: {what}", device.name), reply));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use fnirsi_psu::{ControlPolicy, Psu};
+
+    use super::*;
+    use crate::hub::{self, tests::hub};
+    use crate::tui::view::tests::view;
+
+    /// Builds a UI session over `hub` without a terminal.
+    fn session(hub: &Hub) -> Session<'_> {
+        Session {
+            hub,
+            view: view(hub.devices().len()),
+            pending: Vec::new(),
+            sample_at: Instant::now(),
+            success_until: Instant::now(),
+        }
+    }
+
+    /// Waits until every queued request has answered and its outcome is shown.
+    fn settle(session: &mut Session<'_>) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+
+        while !session.pending.is_empty() {
+            assert!(Instant::now() < deadline, "requests answer in time");
+            std::thread::sleep(Duration::from_millis(10));
+            session.collect_replies();
+        }
+    }
+
+    /// Only Ctrl-C counts as an interrupt.
+    #[test]
+    fn only_ctrl_c_interrupts() {
+        let key = |code, modifiers| KeyEvent::new(code, modifiers);
+
+        assert!(is_interrupt(key(KeyCode::Char('c'), KeyModifiers::CONTROL)));
+        assert!(!is_interrupt(key(KeyCode::Char('c'), KeyModifiers::NONE)));
+        assert!(!is_interrupt(key(
+            KeyCode::Char('d'),
+            KeyModifiers::CONTROL
+        )));
+    }
+
+    /// Switching one output off goes out and reports success with the device name.
+    #[test]
+    fn output_off_is_queued_and_reported() {
+        let hub = hub();
+        let mut session = session(&hub);
+        session.execute(Request::Output(0, false));
+
+        assert_eq!(session.pending.len(), 1);
+        settle(&mut session);
+        assert_eq!(
+            session.view.message,
+            Some(("a: output off".to_owned(), false))
+        );
+    }
+
+    /// Recalling preset M1 loads the voltage and current of preset 1.
+    #[test]
+    fn recall_loads_the_chosen_preset() {
+        let hub = hub();
+        let mut session = session(&hub);
+        session.execute(Request::Recall(0, 1));
+        settle(&mut session);
+        let state = hub::wait(&hub.devices()[0].request(ControlPolicy::default(), Psu::state))
+            .expect("state is read");
+
+        assert!(
+            (state.set_voltage - 3.3).abs() < 0.01,
+            "{}",
+            state.set_voltage
+        );
+        assert!(
+            (state.set_current - 1.0).abs() < 0.001,
+            "{}",
+            state.set_current
+        );
+    }
+
+    /// A failed request shows its error and wins over a success; a stopped worker counts
+    /// as a failure.
+    #[test]
+    fn failures_win_over_successes() {
+        let hub = hub();
+        let mut session = session(&hub);
+        let (failed, failure) = mpsc::channel();
+        let (succeeded, success) = mpsc::channel();
+        let (_, stopped) = mpsc::channel::<Result<()>>();
+        failed
+            .send(Err("a: refused".into()))
+            .expect("receiver alive");
+        succeeded.send(Ok(())).expect("receiver alive");
+        session.pending = vec![
+            ("a: x".to_owned(), failure),
+            ("a: y".to_owned(), success),
+            ("b: z".to_owned(), stopped),
+        ];
+        session.collect_replies();
+
+        let (text, error) = session.view.message.clone().expect("a message shows");
+        assert!(error);
+        assert!(text.contains("a: refused"), "{text}");
+        assert!(text.contains("b: z: device worker has stopped"), "{text}");
+    }
+
+    /// A success message stays for [`MESSAGE_TIME`], not shorter.
+    #[test]
+    fn success_message_stays_for_a_while() {
+        let hub = hub();
+        let mut session = session(&hub);
+        session.show("done".to_owned());
+        session.collect_replies();
+
+        assert_eq!(session.view.message, Some(("done".to_owned(), false)));
+    }
+
+    /// The history takes one sample per [`SAMPLE`] period, however often the screen
+    /// refreshes.
+    #[test]
+    fn history_samples_once_per_period() {
+        let hub = hub();
+        let mut session = session(&hub);
+        session.refresh();
+        session.refresh();
+
+        assert_eq!(session.view.panels[0].voltage_history.len(), 1);
+    }
+
+    /// A refresh takes over what the workers published.
+    #[test]
+    fn refresh_takes_over_the_published_status() {
+        let hub = hub();
+        let mut session = session(&hub);
+        session.view.panels[0].status = crate::hub::Status::default();
+        session.refresh();
+
+        assert!(session.view.panels[0].is_online());
+    }
+}

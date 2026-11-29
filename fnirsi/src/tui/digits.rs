@@ -53,4 +53,19 @@ mod tests {
         assert_eq!(width, 7 * 4 + 2);
         assert!(rows.iter().all(|row| row.chars().count() == width));
     }
+
+    /// Every digit and the minus sign has its own glyph, none of them blank.
+    #[test]
+    fn each_character_has_its_own_glyph() {
+        let characters = "0123456789-";
+        let blank = glyph(' ');
+
+        for (index, c) in characters.char_indices() {
+            assert_ne!(glyph(c), blank, "{c}");
+
+            for other in characters[index + 1..].chars() {
+                assert_ne!(glyph(c), glyph(other), "{c} and {other}");
+            }
+        }
+    }
 }

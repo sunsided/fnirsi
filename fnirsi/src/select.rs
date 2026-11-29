@@ -618,4 +618,121 @@ mod tests {
         assert_eq!(target.name, "AAAA");
         assert_eq!(target.serial.as_deref(), Some("AAAA"));
     }
+
+    /// Parses a command line for a selection test.
+    fn cli(args: &[&str]) -> Cli {
+        use clap::Parser as _;
+
+        Cli::try_parse_from(args).expect("valid command line")
+    }
+
+    /// `--port` selects exactly that port, and one device is one device.
+    #[test]
+    fn port_selects_one_device() {
+        let targets = all(&cli(&["fnirsi", "--port", "sim", "status"])).expect("selects");
+
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].port.as_deref(), Some("sim"));
+        assert_eq!(
+            one(&cli(&["fnirsi", "--port", "sim", "status"]))
+                .expect("one")
+                .name,
+            "sim"
+        );
+    }
+
+    /// A command for one device refuses a selection of several.
+    #[test]
+    fn one_refuses_several_devices() {
+        let path = std::env::temp_dir().join(format!("fnirsi-two-{}.nova", std::process::id()));
+        std::fs::write(
+            &path,
+            "@schema fnirsi-workbench@1.0.0\n\ndevices:\n  - name: a\n    serial: \"sim:a\"\n  - name: b\n    serial: \"sim:b\"\n",
+        )
+        .expect("temp file is written");
+        let bench = path.to_str().expect("UTF-8 temp path");
+        let result = one(&cli(&["fnirsi", "--bench", bench, "status"]));
+        std::fs::remove_file(&path).expect("temp file is removed");
+
+        assert!(
+            result
+                .expect_err("two devices")
+                .to_string()
+                .contains("several devices"),
+        );
+    }
+
+    /// `--serial` without a workbench file pins that serial number.
+    #[test]
+    fn serial_selects_by_serial() {
+        let ports = [port("/dev/ttyACM0", "A1")];
+        let targets = select(&cli(&["fnirsi", "--serial", "A1", "status"]), &ports).expect("ok");
+
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].port.as_deref(), Some("/dev/ttyACM0"));
+    }
+
+    /// Only an entry with an address and no serial number needs asking every port.
+    #[test]
+    fn only_address_only_pins_need_a_probe() {
+        let serial = Target {
+            address: Some(1),
+            ..Target::by_serial("s", "A1", &[]).expect("pins")
+        };
+        let address_only = Target {
+            serial: None,
+            address: Some(2),
+            ..Target::by_port("x")
+        };
+
+        assert!(!serial.needs_probe());
+        assert!(address_only.needs_probe());
+    }
+
+    /// An entry pinned by address only keeps its name and has no port until found.
+    #[test]
+    fn address_only_entry_starts_without_port() {
+        let entry = &bench_of("  - name: logic\n    address: 3\n").devices[0];
+        let target = Target::from_entry(entry, &[]).expect("resolves");
+
+        assert_eq!(target.name, "logic");
+        assert_eq!(target.port, None);
+        assert_eq!(target.address, Some(3));
+    }
+
+    /// Errors for a device that is not attached say how it is pinned.
+    #[test]
+    fn missing_device_errors_name_the_pin() {
+        let by_serial = Target::by_serial("psu", "FFFF", &[]).expect("pins");
+        let by_address = Target {
+            serial: None,
+            address: Some(3),
+            port: None,
+            ..Target::by_port("x")
+        };
+        let message = |target: &Target| target.open().err().expect("not attached").to_string();
+
+        assert!(
+            message(&by_serial).contains("serial FFFF"),
+            "{}",
+            message(&by_serial)
+        );
+        assert!(
+            message(&by_address).contains("address 3"),
+            "{}",
+            message(&by_address)
+        );
+        assert_eq!(Target::by_port("x").pin_text(), "the device");
+    }
+
+    /// A refresh finds a simulated device by its serial number again.
+    #[cfg(any(feature = "tui", feature = "mcp"))]
+    #[test]
+    fn refresh_finds_the_port_again() {
+        let mut target = Target::by_serial("a", "sim:a", &[]).expect("pins");
+        target.port = None;
+        target.refresh().expect("refreshes");
+
+        assert_eq!(target.port.as_deref(), Some(SIMULATOR_PORT));
+    }
 }

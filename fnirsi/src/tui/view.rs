@@ -633,4 +633,109 @@ pub mod tests {
         view.panels[0].sample();
         assert!(view.panels[0].voltage_history.is_empty());
     }
+
+    /// A 0 V clear pulse does not count as the output having been on, so the trip is
+    /// still remembered. Only an output on above 0 V forgets it.
+    #[test]
+    fn zero_volt_pulse_keeps_the_trip() {
+        let mut view = view(1);
+        let mut status = view.panels[0].status.clone();
+        let state = status.state.as_mut().expect("online");
+        state.protection_state = ProtectionState::OverVoltage;
+        view.panels[0].update(status.clone());
+
+        let state = status.state.as_mut().expect("online");
+        state.protection_state = ProtectionState::Normal;
+        state.output = true;
+        state.set_voltage = 0.0;
+        view.panels[0].update(status.clone());
+        assert_eq!(view.panels[0].last_trip, Some(ProtectionState::OverVoltage));
+
+        status.state.as_mut().expect("online").set_voltage = 0.01;
+        view.panels[0].update(status);
+        assert_eq!(view.panels[0].last_trip, None);
+    }
+
+    /// The edit line takes at most [`EDIT_LIMIT`] characters and only digits and a point.
+    #[test]
+    fn edit_line_takes_a_bounded_number() {
+        let mut view = view(1);
+        press(&mut view, "v123456789a");
+        let Input::Editing(edit) = &view.input else {
+            panic!("the edit stays open: {:?}", view.input);
+        };
+
+        assert_eq!(edit.text, "12345678");
+
+        view.on_key(KeyCode::Esc);
+        press(&mut view, "v1a.5");
+        let Input::Editing(edit) = &view.input else {
+            panic!("the edit stays open: {:?}", view.input);
+        };
+        assert_eq!(edit.text, "1.5");
+    }
+
+    /// Down and the page keys step the value; the steps never go below zero.
+    #[test]
+    fn arrow_and_page_keys_step_the_value() {
+        let mut view = view(1);
+        let mut edited = |keys: &[KeyCode]| {
+            press(&mut view, "v5");
+
+            for &key in keys {
+                view.on_key(key);
+            }
+
+            view.on_key(KeyCode::Enter)
+        };
+
+        assert_eq!(edited(&[KeyCode::Down]), Some(Request::SetVoltage(0, 4.9)));
+        assert_eq!(
+            edited(&[KeyCode::PageUp]),
+            Some(Request::SetVoltage(0, 6.0))
+        );
+        assert_eq!(
+            edited(&[KeyCode::PageDown]),
+            Some(Request::SetVoltage(0, 4.0))
+        );
+    }
+
+    /// Up and Down move the preset highlight, within 1 to 6.
+    #[test]
+    fn up_and_down_move_the_preset_highlight() {
+        let mut view = view(1);
+        press(&mut view, "m");
+
+        for key in [KeyCode::Down, KeyCode::Down, KeyCode::Up] {
+            view.on_key(key);
+        }
+
+        assert_eq!(view.on_key(KeyCode::Enter), Some(Request::Recall(0, 2)));
+    }
+
+    /// Left wraps from the first device to the last; a number past the last does nothing.
+    #[test]
+    fn device_selection_wraps_and_ignores_missing_numbers() {
+        let mut view = view(3);
+        view.on_key(KeyCode::Left);
+        assert_eq!(view.selected, 2);
+
+        press(&mut view, "4");
+        assert_eq!(view.selected, 2);
+    }
+
+    /// `q` quits.
+    #[test]
+    fn q_quits() {
+        assert_eq!(press(&mut view(1), "q"), Some(Request::Quit));
+    }
+
+    /// History samples are kept in thousandths of the unit.
+    #[test]
+    fn history_keeps_thousandths() {
+        let mut history = VecDeque::new();
+        push_sample(&mut history, 1.234);
+
+        assert_eq!(history, [1234]);
+    }
 }
