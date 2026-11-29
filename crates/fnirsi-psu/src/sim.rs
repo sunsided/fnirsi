@@ -207,6 +207,11 @@ impl Simulator {
             return;
         }
 
+        if register == u8::from(Register::Output) && payload == [1] {
+            // Like the real devices: switching on is what clears a latched trip.
+            self.store(Register::ProtectionState.into(), &[0]);
+        }
+
         if let [value] = payload
             && let Some(reported) = self.reported_level(register, *value)
         {

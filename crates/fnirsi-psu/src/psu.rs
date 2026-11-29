@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use fnirsi_protocol::{Measurements, ProtectionLimits, Register, Snapshot};
+use fnirsi_protocol::{Measurements, ProtectionLimits, ProtectionState, Register, Snapshot};
 
 use crate::capabilities::Capabilities;
 use crate::error::{Error, Parameter, ProtocolError};
@@ -248,6 +248,93 @@ impl<T: Transport> Psu<T> {
             Some(as_number(on)),
             as_number(after.output),
         )
+    }
+
+    /// Clears a latched protection trip and leaves the output off.
+    ///
+    /// The devices clear a trip only when the output is switched on; that is what the
+    /// RUN/STOP key does, and it powers the output in the same press. This method makes
+    /// that switch harmless:
+    ///
+    /// ```mermaid
+    /// flowchart LR
+    ///     save[save setpoints] --> zero[set 0 V / 0 A, read back]
+    ///     zero --> pulse[output on, then off]
+    ///     pulse --> restore[restore setpoints]
+    ///     restore --> check{tripped? output on?}
+    /// ```
+    ///
+    /// The output is never switched on unless the read-back shows 0 V and 0 A. The saved
+    /// setpoints are written back without the operator policy, because they are the
+    /// device's own values and the output is off. Does nothing if no protection has
+    /// tripped.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::ReadOnly`] for an unknown model.
+    /// - [`Error::ReadbackMismatch`] if the setpoints did not go to zero (then nothing
+    ///   was switched), if they were not restored, or if the output is still on.
+    /// - [`Error::DeviceProtection`] if the trip is still latched afterwards, for example
+    ///   because the temperature is still above the over-temperature threshold.
+    /// - The errors of [`Psu::state`].
+    pub fn clear_protection(&mut self) -> Result<(), Error> {
+        let before = self.state()?;
+        policy::validate(
+            &Action::ClearProtection,
+            &self.capabilities,
+            &self.policy,
+            &before,
+        )?;
+
+        if before.protection_state == ProtectionState::Normal {
+            return Ok(());
+        }
+
+        let pulsed = self.pulse_at_zero_volts();
+        let restored = self.restore_setpoints(before.set_voltage, before.set_current);
+        pulsed?;
+        restored?;
+
+        let after = self.state()?;
+        verify(
+            Parameter::Output,
+            Some(0.0),
+            f32::from(u8::from(after.output)),
+        )?;
+
+        match after.protection_state {
+            ProtectionState::Normal => Ok(()),
+            still => Err(Error::DeviceProtection(still)),
+        }
+    }
+
+    /// Sets 0 V / 0 A, checks the read-back, then switches the output on and off again.
+    ///
+    /// The off write is sent even if the on write failed.
+    fn pulse_at_zero_volts(&mut self) -> Result<(), Error> {
+        self.session.write_f32(Register::SetCurrent.into(), 0.0)?;
+        self.session.write_f32(Register::SetVoltage.into(), 0.0)?;
+        let zeroed = self.state()?;
+        verify(Parameter::Voltage, Some(0.0), zeroed.set_voltage)?;
+        verify(Parameter::Current, Some(0.0), zeroed.set_current)?;
+
+        let on = self.session.write_u8(Register::Output.into(), 1);
+        let off = self.session.write_u8(Register::Output.into(), 0);
+        on?;
+
+        off
+    }
+
+    /// Writes the setpoints back and checks the read-back. Used with the output off.
+    fn restore_setpoints(&mut self, voltage: f32, current: f32) -> Result<(), Error> {
+        self.session
+            .write_f32(Register::SetVoltage.into(), voltage)?;
+        self.session
+            .write_f32(Register::SetCurrent.into(), current)?;
+        let restored = self.state()?;
+        verify(Parameter::Voltage, Some(voltage), restored.set_voltage)?;
+
+        verify(Parameter::Current, Some(current), restored.set_current)
     }
 
     /// Sets the protection thresholds of the active preset. Only thresholds that differ are

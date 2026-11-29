@@ -71,6 +71,8 @@ pub enum Action {
     Brightness(u8),
     /// Set the beeper volume.
     Volume(u8),
+    /// Clear a latched protection trip, leaving the output off.
+    ClearProtection,
 }
 
 /// Decides whether `action` may be sent, given the device's limits and state.
@@ -87,6 +89,8 @@ pub enum Action {
 ///   stays within the power limit. With the output off the product is not checked.
 /// - Protection thresholds that change stay within the bounds the device reports.
 /// - The output is switched on only if the policy allows it and no protection has tripped.
+/// - Clearing a latched trip is allowed for any recognised model: it never puts more than
+///   0 V on the output.
 ///
 /// `state` must be a fresh snapshot of the device.
 ///
@@ -112,7 +116,8 @@ pub fn validate(
     let limits = Limits::new(capabilities, policy);
 
     match *action {
-        Action::OutputOff => Ok(()),
+        // Clearing pulses the output at 0 V only, so no setpoint or power limit applies.
+        Action::OutputOff | Action::ClearProtection => Ok(()),
         Action::Setpoints { voltage, current } => limits.check_change(voltage, current, state),
         Action::OutputOn => check_output_on(&limits, policy, state),
         Action::Protection(thresholds) => {

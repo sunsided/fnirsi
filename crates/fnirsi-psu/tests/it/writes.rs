@@ -2,7 +2,7 @@
 
 use fnirsi_psu::protocol::Register;
 use fnirsi_psu::sim::Simulator;
-use fnirsi_psu::{Error, Parameter, ProtectionLimits};
+use fnirsi_psu::{Error, Parameter, ProtectionLimits, ProtectionState};
 
 use crate::{assert_close, connect};
 
@@ -165,4 +165,75 @@ fn accepts_the_ips3608_brightness_round_trip() {
         .expect("level 10 reads back as 9 and is accepted");
 
     assert_eq!(simulator.snapshot().brightness, 9);
+}
+
+/// Returns a simulator with a latched over-voltage trip and setpoints of 5 V / 0.1 A.
+fn tripped() -> Simulator {
+    let mut simulator = Simulator::default();
+    simulator.poke(Register::SetVoltage, &5.0f32.to_le_bytes());
+    simulator.poke(Register::SetCurrent, &0.1f32.to_le_bytes());
+    simulator.poke(Register::ProtectionState, &[1]);
+
+    simulator
+}
+
+/// Clearing a trip leaves the output off and the setpoints as they were, and the output
+/// is switched on only after the setpoints read back as zero.
+#[test]
+fn clears_a_trip_with_the_output_off() {
+    let mut simulator = tripped();
+    connect(&mut simulator)
+        .clear_protection()
+        .expect("the trip clears");
+    let state = simulator.snapshot();
+
+    assert_eq!(state.protection_state, ProtectionState::Normal);
+    assert!(!state.output);
+    assert_close(state.set_voltage, 5.0);
+    assert_close(state.set_current, 0.1);
+
+    let output = u8::from(Register::Output);
+    let voltage = u8::from(Register::SetVoltage);
+    let writes = simulator.writes();
+    let on = writes
+        .iter()
+        .position(|(register, payload)| *register == output && payload == &[1])
+        .expect("the output was pulsed");
+    let zeroed = writes[..on]
+        .iter()
+        .rposition(|(register, payload)| *register == voltage && payload == &0.0f32.to_le_bytes())
+        .expect("the voltage was zeroed first");
+
+    assert!(zeroed < on);
+    assert_eq!(writes[on + 1], (output, vec![0]));
+}
+
+/// Without a trip there is nothing to do and nothing is written.
+#[test]
+fn clearing_without_a_trip_writes_nothing() {
+    let mut simulator = Simulator::default();
+    connect(&mut simulator)
+        .clear_protection()
+        .expect("nothing to clear");
+
+    assert_eq!(simulator.writes(), []);
+}
+
+/// If the setpoints do not go to zero, the output is never switched on.
+#[test]
+fn never_pulses_unless_the_setpoints_are_zero() {
+    let mut simulator = tripped();
+    simulator.faults.drop_writes = true;
+    let result = connect(&mut simulator).clear_protection();
+
+    assert!(
+        matches!(result, Err(Error::ReadbackMismatch { .. })),
+        "{result:?}"
+    );
+    assert!(
+        !simulator
+            .writes()
+            .iter()
+            .any(|(register, payload)| *register == u8::from(Register::Output) && payload == &[1])
+    );
 }
