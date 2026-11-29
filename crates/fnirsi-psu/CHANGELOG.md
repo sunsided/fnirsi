@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2](https://github.com/sunsided/fnirsi/compare/fnirsi-psu-v0.2.1...fnirsi-psu-v0.2.2) - 2026-11-29
+
+### Changed
+
+- Handle the IPS3608 preset, input voltage and LVP quirks
+- Document the IPS3608 firmware behaviour found by static analysis
+
 ## [0.2.1](https://github.com/sunsided/fnirsi/compare/fnirsi-psu-v0.2.0...fnirsi-psu-v0.2.1) - 2026-11-29
 
 ### Added
