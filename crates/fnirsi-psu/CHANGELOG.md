@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1](https://github.com/sunsided/fnirsi/compare/fnirsi-psu-v0.2.0...fnirsi-psu-v0.2.1) - 2026-11-29
+
+### Added
+
+- Add Psu::clear_protection to clear a latched trip with the output off
+
+### Changed
+
+- Make clearing a trip safe when the off write fails
+
 ## [0.2.0](https://github.com/sunsided/fnirsi/compare/fnirsi-psu-v0.1.0...fnirsi-psu-v0.2.0) - 2026-11-28
 
 ### Added
