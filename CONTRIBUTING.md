@@ -20,6 +20,9 @@ needs before it can be merged.
    - [mermaid-cli](https://github.com/mermaid-js/mermaid-cli) when changing diagrams;
    - [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://docs.zizmor.sh/);
    - nightly Rust plus [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) for fuzzing.
+   - [Kani](https://model-checking.github.io/kani/) for the proofs (`cargo install --locked
+     kani-verifier && cargo kani setup`);
+   - [cargo-mutants](https://mutants.rs/) for mutation testing.
 4. Install the git hooks with [prek](https://prek.j178.dev/) (`prek install`), or with
    `pre-commit install`. Fast checks run on commit; clippy and tests run on push.
 
@@ -35,6 +38,9 @@ needs before it can be merged.
 | `task lint:features` | clippy on every feature combination of the binary |
 | `task build:no-std` | Build `fnirsi-protocol` for `thumbv7em-none-eabihf` |
 | `task fuzz:smoke` | Run every fuzz target briefly (needs nightly) |
+| `task kani` | Run the Kani proofs of the policy and the payload readers (about a minute) |
+| `task mutants:diff` | Mutation testing of the lines changed against `origin/main`, as in CI |
+| `task mutants` | Mutation testing of the whole workspace (slow; `task mutants -- -j 4`) |
 | `task clean` | Remove build output (fuzz corpora and crash artifacts are kept) |
 
 ## Code style

@@ -1,0 +1,47 @@
+# cargo-mutants: which code is mutated and how the tests run (`task mutants`, CI `mutants`).
+
+# Code that only talks to real hardware or draws the screen has no tests to kill a
+# mutant; the simulator is the test double itself.
+exclude_globs = [
+  "crates/fnirsi-psu/src/serial.rs",
+  "crates/fnirsi-psu/src/sim.rs",
+  "fnirsi/src/main.rs",
+  "fnirsi/src/sniff.rs",
+  "fnirsi/src/tui/draw.rs",
+  # Kani proof harnesses: only `cargo kani` compiles them (`#[cfg(kani)]`).
+  "**/proofs.rs",
+]
+
+# Mutants no test can tell apart from the original, each with the reason.
+exclude_re = [
+  # Equivalent: with exactly PREFIX bytes the frame is still incomplete (total >= 5).
+  'replace < with <= in Decoder::next_candidate',
+  # Equivalent: the branch runs only for a changed or NaN value, never for an equal one.
+  'replace > with >= in check_protection',
+  # Equivalent: the else branch only sees values outside the range, never its end.
+  'replace > with >= in check_level',
+  # Equivalent: with an equal current both write orders give the same operating points.
+  'replace < with <= in Psu<T>::set_setpoints',
+  # Output only: these print to stdout or stderr and change no state.
+  'replace (info|status|watch) -> Result<\(\)> with Ok\(\(\)\)',
+  'fnirsi/src/commands\.rs:.* in watch$',
+  'replace && with \|\| in protect$',
+  'replace print -> io::Result<\(\)> with Ok\(\(\)\)',
+  # Real serial ports only: the tests run without hardware.
+  'in (probe_address|attached)$',
+  'replace (probe_address|attached) ',
+  # The stdio transport, the terminal and blocking until Ctrl-C need a live process.
+  'in (serve_stdio|serve_until_closed|Http::wait|Session<.*>::event_loop)$',
+  'replace (serve_stdio|serve_until_closed|Http::wait|Http::url|Session<.*>::event_loop) ',
+  'replace run -> Result<\(\)> with Ok\(\(\)\)',
+  # Drop only calls the shutdown that the hub and HTTP tests cover.
+  'replace <impl Drop for (Hub|Http)>::drop with \(\)',
+  # Equivalent: with one infinity the subtraction is infinite, which differs as well.
+  'replace \|\| with && in Parameter::differs',
+  # Poll pacing: changes when the state is read or a reconnect is tried, not what is done.
+  'in Worker::(observe|idle)$',
+  'in Session<.*>::listen$',
+]
+test_workspace = true
+additional_cargo_args = ["--all-features"]
+gitignore = true

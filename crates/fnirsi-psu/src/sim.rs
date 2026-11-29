@@ -55,6 +55,8 @@ pub struct Simulator {
     /// Whether a latched trip survives switching the output on, as an over-temperature
     /// trip does while the device is still hot.
     sticky_trips: bool,
+    /// Whether every frame from the host comes back before the answer.
+    echo_requests: bool,
     /// Injected misbehaviour.
     pub faults: Faults,
 }
@@ -81,6 +83,7 @@ impl Simulator {
             telemetry_period: None,
             last_push: Instant::now(),
             sticky_trips: false,
+            echo_requests: false,
             faults: Faults::default(),
         };
         let floats: [(Register, f32); 20] = [
@@ -120,6 +123,13 @@ impl Simulator {
     #[must_use]
     pub const fn with_telemetry(mut self, period: Duration) -> Self {
         self.telemetry_period = Some(period);
+        self
+    }
+
+    /// Sends every frame from the host back before the answer, as a loopback adapter does.
+    #[must_use]
+    pub const fn with_echoed_requests(mut self) -> Self {
+        self.echo_requests = true;
         self
     }
 
@@ -304,6 +314,10 @@ impl Simulator {
 
 impl Transport for Simulator {
     fn write_all(&mut self, data: &[u8]) -> Result<(), TransportError> {
+        if self.echo_requests {
+            self.outbox.extend(data);
+        }
+
         let mut decoder = std::mem::take(&mut self.decoder);
         decoder.push(data, |result| {
             if let Ok(frame) = result {

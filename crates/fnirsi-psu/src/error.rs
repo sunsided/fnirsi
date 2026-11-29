@@ -68,6 +68,22 @@ impl Parameter {
             _ => 0.011,
         }
     }
+
+    /// Tells whether `wanted` and `actual` differ by more than [`Parameter::tolerance`].
+    ///
+    /// NaN differs from every value, itself included, so a NaN is never taken as equal.
+    /// An infinity differs from everything but the same infinity.
+    pub(crate) fn differs(self, wanted: f32, actual: f32) -> bool {
+        if wanted.is_nan() || actual.is_nan() {
+            return true;
+        }
+
+        if wanted.is_infinite() || actual.is_infinite() {
+            return wanted.total_cmp(&actual).is_ne();
+        }
+
+        (wanted - actual).abs() > self.tolerance()
+    }
 }
 
 impl fmt::Display for Parameter {
@@ -154,5 +170,49 @@ pub enum Error {
 impl From<EncodeError> for Error {
     fn from(error: EncodeError) -> Self {
         Self::Protocol(error.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The read-back tolerances follow the display resolution: 10 mV, 1 mA, exact levels.
+    #[test]
+    fn tolerances_follow_the_display_resolution() {
+        assert_eq!(Parameter::Voltage.tolerance(), 0.011);
+        assert_eq!(Parameter::OverPower.tolerance(), 0.011);
+        assert_eq!(Parameter::Current.tolerance(), 0.0011);
+        assert_eq!(Parameter::OverCurrent.tolerance(), 0.0011);
+
+        for exact in [
+            Parameter::PresetSlot,
+            Parameter::Brightness,
+            Parameter::Volume,
+            Parameter::Output,
+        ] {
+            assert_eq!(exact.tolerance(), 0.0, "{exact:?}");
+        }
+    }
+
+    /// A difference up to the tolerance is no difference; NaN always differs.
+    #[test]
+    fn differs_beyond_the_tolerance_only() {
+        let voltage = Parameter::Voltage;
+
+        assert!(!voltage.differs(0.011, 0.0));
+        assert!(voltage.differs(0.012, 0.0));
+        assert!(voltage.differs(f32::NAN, 0.0));
+        assert!(voltage.differs(0.0, f32::NAN));
+        assert!(!voltage.differs(f32::INFINITY, f32::INFINITY));
+        assert!(voltage.differs(f32::INFINITY, f32::NEG_INFINITY));
+        assert!(voltage.differs(f32::INFINITY, 36.0));
+    }
+
+    /// Parameters read as words in messages.
+    #[test]
+    fn parameters_display_as_words() {
+        assert_eq!(Parameter::Voltage.to_string(), "voltage");
+        assert_eq!(Parameter::OverCurrent.to_string(), "over-current threshold");
     }
 }

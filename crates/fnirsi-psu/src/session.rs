@@ -226,3 +226,29 @@ impl<T: Transport> Drop for Session<T> {
 fn is_value(frame: &fnirsi_protocol::Frame<'_>) -> bool {
     frame.direction == Direction::DeviceToHost && frame.command == Command::Get
 }
+
+#[cfg(test)]
+mod tests {
+    use fnirsi_protocol::Frame;
+
+    use super::*;
+
+    /// Builds a frame for register 0xFF without payload.
+    const fn frame(direction: Direction, command: Command) -> Frame<'static> {
+        Frame {
+            direction,
+            command,
+            register: 0xFF,
+            payload: &[],
+        }
+    }
+
+    /// Only a GET frame from the device carries a register value: echoes of host frames and
+    /// other commands do not.
+    #[test]
+    fn only_device_get_frames_are_values() {
+        assert!(is_value(&frame(Direction::DeviceToHost, Command::Get)));
+        assert!(!is_value(&frame(Direction::HostToDevice, Command::Get)));
+        assert!(!is_value(&frame(Direction::DeviceToHost, Command::Set)));
+    }
+}

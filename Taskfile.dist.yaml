@@ -208,6 +208,35 @@ tasks:
       - cmd: cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info {{.CLI_ARGS}}
         if: '[ "{{.NEXTEST}}" = "no" ]'
 
+  kani:
+    desc: Run the Kani proof harnesses (#[kani::proof]) of the library crates
+    preconditions:
+      - sh: command -v cargo-kani
+        msg: "install with: cargo install --locked kani-verifier && cargo kani setup"
+    cmds:
+      # The binary has no proofs; its async and terminal dependencies only slow Kani down.
+      - cargo kani -p fnirsi-protocol -p fnirsi-psu {{.CLI_ARGS}}
+
+  mutants:
+    desc: "Mutation testing of the whole workspace (config: .cargo/mutants.toml; slow, -j 4 recommended)"
+    preconditions:
+      - sh: cargo mutants --version
+        msg: "cargo-mutants not found - cargo install --locked cargo-mutants"
+    cmds:
+      - cargo mutants {{.CLI_ARGS}}
+
+  mutants:diff:
+    desc: "Mutation testing of the lines changed against BASE (default origin/main), as in CI"
+    vars:
+      BASE: '{{.BASE | default "origin/main"}}'
+    preconditions:
+      - sh: cargo mutants --version
+        msg: "cargo-mutants not found - cargo install --locked cargo-mutants"
+    cmds:
+      - mkdir -p target
+      - git diff {{.BASE}}...HEAD > target/mutants.diff
+      - cargo mutants --in-diff target/mutants.diff {{.CLI_ARGS}}
+
   bench:
     desc: "Run benchmarks (criterion flags after --: task bench -- --quick)"
     cmds:
@@ -234,7 +263,7 @@ tasks:
       - auditable2cdx target/release/{{.BIN}} > target/release/{{.BIN}}.cdx.json
 
   ci:
-    desc: Run the CI checks locally (mirrors .github/workflows/ci.yml; coverage and semver excluded)
+    desc: Run the CI checks locally (mirrors .github/workflows/ci.yml; coverage, semver, kani and mutants excluded)
     cmds:
       - task: lint:branch
       - task: fmt:check

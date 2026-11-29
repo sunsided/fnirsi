@@ -266,4 +266,56 @@ mod tests {
         assert_eq!(presets["presets"][1]["voltage_v"], 5.0);
         assert_eq!(presets_text(&simulator.snapshot()).lines().count(), 6);
     }
+
+    /// Connects to a default simulator for the rendering tests.
+    fn simulated() -> Psu<Simulator> {
+        Psu::connect(Simulator::default(), Config::default()).expect("simulator connects")
+    }
+
+    /// The info forms name the model, the limits and the policy.
+    #[test]
+    fn info_names_model_limits_and_policy() {
+        let psu = simulated();
+        let json = info_json(psu.info(), psu.capabilities(), &ControlPolicy::default());
+        let text = info_text(psu.info(), psu.capabilities());
+
+        assert_eq!(json["device"]["model"], "IPS3608");
+        assert_eq!(json["limits"]["max_voltage_v"], 36.0);
+        assert_eq!(json["policy"]["allow_output_on"], true);
+        assert!(text.contains("Model     IPS3608"), "{text}");
+        assert!(text.contains("36.00 V, 8.000 A, 285 W"), "{text}");
+        assert!(text.contains("read and write"), "{text}");
+    }
+
+    /// The status text shows output, setpoints and protection on their own lines.
+    #[test]
+    fn status_text_shows_the_state() {
+        let mut psu = simulated();
+        let state = psu.state().expect("state is read");
+        let text = status_text(psu.info(), &state);
+
+        assert!(
+            text.starts_with("IPS3608 (hardware V1.1, firmware V1.3)"),
+            "{text}"
+        );
+        assert!(text.contains("Output      off, cv"), "{text}");
+        assert!(text.contains("Setpoint    5.00 V  1.000 A"), "{text}");
+        assert!(text.contains("Protection  normal (OVP 36.10 V"), "{text}");
+    }
+
+    /// A telemetry sample renders with units in both forms.
+    #[test]
+    fn telemetry_renders_with_units() {
+        let sample = Measurements {
+            voltage: 12.0,
+            current: 0.5,
+            power: 6.0,
+        };
+
+        assert_eq!(
+            telemetry_json(&sample),
+            json!({ "voltage_v": 12.0, "current_a": 0.5, "power_w": 6.0 })
+        );
+        assert_eq!(telemetry_text(&sample), "  12.00 V   0.500 A     6.00 W");
+    }
 }

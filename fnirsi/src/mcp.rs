@@ -670,6 +670,89 @@ mod tests {
         assert_eq!(status(&address, None), "200");
     }
 
+    /// The read tools report the device by name, with its model and state.
+    #[test]
+    fn read_tools_describe_the_device() {
+        let server = server("", false);
+        let none = || Parameters(DeviceArgs { device: None });
+
+        runtime().block_on(async {
+            let info = server.psu_get_info(none()).await.expect("info");
+            let state = server.psu_get_state(none()).await.expect("state");
+            let current = server
+                .psu_set_current(Parameters(CurrentArgs {
+                    device: None,
+                    amps: 0.25,
+                }))
+                .await
+                .expect("current set");
+            let off = server.psu_all_off().await.expect("all off");
+
+            assert!(info.contains("\"model\":\"IPS3608\""), "{info}");
+            assert!(state.contains("\"set_voltage_v\""), "{state}");
+            assert!(current.contains("\"set_current_a\":0.25"), "{current}");
+            assert_eq!(off, r#"{"off":["a"]}"#);
+        });
+    }
+
+    /// Waits until the worker of the only device reports a reach that `wanted` accepts.
+    fn wait_for_reach(server: &Server, wanted: impl Fn(&Reach) -> bool) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+
+        while !wanted(&server.hub.devices()[0].status().reach) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the worker reports in time"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A watch takes the asked number of samples, one interval apart, none before the
+    /// first.
+    #[test]
+    fn watch_samples_at_the_interval() {
+        let server = server("", false);
+        wait_for_reach(&server, |reach| *reach == Reach::Online);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()
+            .expect("runtime");
+        let args = || {
+            Parameters(WatchArgs {
+                device: None,
+                samples: Some(3),
+                interval_ms: Some(100),
+            })
+        };
+
+        runtime.block_on(async {
+            let started = tokio::time::Instant::now();
+            let samples: Value =
+                serde_json::from_str(&server.psu_watch(args()).await.expect("samples"))
+                    .expect("JSON");
+
+            assert_eq!(started.elapsed(), Duration::from_millis(200));
+            assert_eq!(samples["samples"].as_array().map(Vec::len), Some(3));
+            assert!(samples["samples"][0]["voltage_v"].is_number(), "{samples}");
+        });
+    }
+
+    /// A sample of an offline device names the reason.
+    #[test]
+    fn sample_of_an_offline_device_fails() {
+        let server = server("    model: DPS-150\n", false);
+        wait_for_reach(&server, |reach| matches!(reach, Reach::Offline(_)));
+
+        assert!(
+            server
+                .sample(None)
+                .expect_err("offline")
+                .contains("a is offline")
+        );
+    }
+
     /// Tool calls are checked against the server's limits and name the device.
     #[test]
     fn tools_enforce_the_limits() {

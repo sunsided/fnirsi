@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 6663a75c7eb539b567e6488b00057030f2f82d8e74518c26aae17cb3a56206a7 # shrinks to old_voltage = 23.564465, old_current = 0.0, new_voltage = 0.0, new_current = 5.932627

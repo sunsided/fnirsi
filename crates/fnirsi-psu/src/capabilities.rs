@@ -80,3 +80,29 @@ fn protection_bounds(model: &Model, reported: &ProtectionLimits) -> ProtectionLi
         under_voltage: bound(reported.under_voltage),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A bound reported as zero is no bound; the IPS3608 over-power bound is raised to its
+    /// factory threshold.
+    #[test]
+    fn zero_bounds_are_infinite_and_over_power_is_raised() {
+        let reported = ProtectionLimits {
+            over_voltage: 0.0,
+            over_current: 8.3,
+            over_power: 288.0,
+            over_temperature: 0.0,
+            under_voltage: 48.0,
+        };
+        let ips = protection_bounds(&Model::Ips3608, &reported);
+        let dps = protection_bounds(&Model::Dps150, &reported);
+
+        assert_eq!(ips.over_voltage, f32::INFINITY);
+        assert_eq!(ips.over_temperature, f32::INFINITY);
+        assert_eq!(ips.over_current, 8.3);
+        assert_eq!(ips.over_power, 295.2);
+        assert_eq!(dps.over_power, 288.0);
+    }
+}

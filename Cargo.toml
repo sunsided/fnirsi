@@ -17,6 +17,8 @@ fnirsi-psu = { path = "crates/fnirsi-psu", version = "0.2.2" }
 missing_docs = "warn"
 # Safe by default: no crate in this workspace needs unsafe.
 unsafe_code = "forbid"
+# Kani proof harnesses live behind `#[cfg(kani)]` (`task kani`).
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
