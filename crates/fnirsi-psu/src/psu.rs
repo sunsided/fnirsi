@@ -384,6 +384,11 @@ impl<T: Transport> Psu<T> {
 
     /// Stores a voltage and current pair in preset `slot`, counted from 1.
     ///
+    /// On the IPS3608 (firmware V1.3 and V1.9) writing a preset also makes it the preset
+    /// whose protection thresholds the device enforces and reports. The setpoints stay as
+    /// they are, but [`Snapshot::protection`] and later [`Psu::set_protection`] calls then
+    /// refer to preset `slot`. Read the state afterwards to see the thresholds in force.
+    ///
     /// # Errors
     ///
     /// Same as [`Psu::set_setpoints`]; a slot outside `1..=6` is [`Error::OutOfRange`].
@@ -464,15 +469,18 @@ impl<T: Transport> Psu<T> {
     /// ([`Psu::state`]). On the IPS3608 (hardware V1.1, firmware V1.3):
     ///
     /// - brightness and volume read back as percentages, while the snapshot holds levels;
-    /// - [`Register::MaxVoltage`] returns a live value near 46 V, not the 36 V ceiling the
-    ///   snapshot reports;
-    /// - [`Register::OverVoltage`] to [`Register::OverTemperature`] return a settings buffer
-    ///   instead of thresholds, for example volume, brightness and language bytes. It
-    ///   changes when system settings are edited or a preset is activated, and keeps its
-    ///   content across reconnects and power cycles (measured, issue #5).
+    /// - [`Register::InputVoltage`] returns the measured input; the snapshot reports a
+    ///   constant 48 V instead.
+    /// - [`Register::MaxVoltage`] returns the measured input minus 0.2 V, not the 36 V
+    ///   ceiling the snapshot reports.
+    /// - [`Register::OverVoltage`] to [`Register::OverTemperature`] read the thresholds of
+    ///   the preset *after* the active one, an off-by-one in the firmware. With preset 6
+    ///   active they read past the preset table into the settings bytes instead: key event,
+    ///   volume, brightness and language.
     ///
     /// Never use a single read as an authoritative setting or safety limit; the snapshot is
-    /// the reference. Details are in issue #5 of the repository.
+    /// the reference. The firmware analysis behind this is in
+    /// [`docs/ips3608-firmware.md`](https://github.com/sunsided/fnirsi/blob/main/docs/ips3608-firmware.md).
     ///
     /// # Errors
     ///

@@ -25,7 +25,9 @@ use crate::value::{
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Snapshot {
-    /// Input (supply) voltage in volts.
+    /// Input (supply) voltage in volts. The IPS3608 (firmware V1.3 and V1.9) reports a
+    /// constant 48.0 here, not a measurement; a single read of
+    /// [`Register::InputVoltage`](crate::Register) returns the measured value.
     pub input_voltage: f32,
     /// Voltage setpoint in volts.
     pub set_voltage: f32,
