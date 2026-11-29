@@ -39,8 +39,9 @@ flowchart LR
 
 ## Findings
 
-All addresses are V1.3 unless noted. V1.9 has the same logic at other addresses where
-checked.
+All addresses are V1.3 unless noted. Three points were compared in V1.9 and are the same
+there, at other addresses: the off-by-one in `0xD1`–`0xD4` reads, the −0.2 V offset of
+`0xE2`, and the 35 / 30 °C fan thresholds. The rest was read in V1.3 only.
 
 ### Register reads
 
