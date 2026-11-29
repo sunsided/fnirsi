@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4](https://github.com/sunsided/fnirsi/compare/fnirsi-v0.1.3...fnirsi-v0.1.4) - 2026-11-29
+
+### Changed
+
+- Record the IPS3608 checks on firmware V1.9
+
 ## [0.1.3](https://github.com/sunsided/fnirsi/compare/fnirsi-v0.1.2...fnirsi-v0.1.3) - 2026-11-29
 
 ### Changed
