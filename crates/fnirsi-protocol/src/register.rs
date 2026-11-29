@@ -55,7 +55,8 @@ macro_rules! registers {
 }
 
 registers! {
-    /// Input (supply) voltage in volts. `f32`, read only, pushed by the DPS-150.
+    /// Input (supply) voltage in volts. `f32`, read only, pushed by the DPS-150. On the
+    /// IPS3608 a single read is the measured input, while the snapshot reports 48.0.
     InputVoltage = 0xC0,
     /// Voltage setpoint in volts. `f32`.
     SetVoltage = 0xC1,
@@ -128,8 +129,8 @@ registers! {
     /// Device address. `u8`, read only. Purpose not verified.
     Address = 0xE1,
     /// Highest voltage setpoint the device accepts right now, in volts. `f32`, read only.
-    /// Read it from the snapshot: a single read on the IPS3608 returns a live value near
-    /// 46 V instead of the 36 V ceiling.
+    /// Read it from the snapshot: a single read on the IPS3608 returns the measured input
+    /// minus 0.2 V instead of the 36 V ceiling.
     MaxVoltage = 0xE2,
     /// Highest current setpoint the device accepts, in amperes. `f32`, read only.
     MaxCurrent = 0xE3,

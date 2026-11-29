@@ -62,17 +62,25 @@ Observed on the IPS3608:
 - It pushes measurements and temperature about twice per second while a session is open.
 - Brightness and volume are stored as percentages: writing level 10 stores 71 % and the
   snapshot reports level 9. Only levels 7 and 14 round-trip exactly; the tools expect it.
-- Single-register reads disagree with the snapshot: they return percentages, a live
-  voltage ceiling near 46 V instead of 36 V, or a settings buffer in place of the
-  protection thresholds. The device API therefore reads state from the snapshot only.
+- Single-register reads disagree with the snapshot. They return percentages, the measured
+  input minus 0.2 V instead of the 36 V ceiling, and the protection thresholds of the
+  wrong preset, an off-by-one in the firmware. The device API therefore reads state from
+  the snapshot only.
+- The snapshot's input voltage is a constant 48.0 V, not a measurement; the measured input
+  is about 46.3 V.
 - OVP and OTP trips latch: waiting, switching off or restoring the threshold does not
-  clear them. OTP trips even with the output off. LVP cannot trip, because its upper bound
-  equals the fixed 48 V internal supply.
+  clear them. OTP trips even with the output off. LVP is not enforced by firmware V1.3:
+  its threshold is stored and reported, but never compared.
 - Each of the six presets (M1 to M6) has its own protection thresholds. The snapshot shows
   those of the active preset, `fnirsi protect` changes only those, and which preset is
-  active is not reported.
+  active is not reported. Storing a preset (`fnirsi preset set`) makes that preset the
+  active one for protection.
+- The fan switches on at 35 °C and off below 30 °C, at full speed.
 - The display style (light or dark) cannot be read or set over serial.
 - It ships with an over-power threshold of 295.2 W but reports an upper bound of 288 W.
+
+The firmware analysis behind several of these points is in
+[`docs/ips3608-firmware.md`](https://github.com/sunsided/fnirsi/blob/main/docs/ips3608-firmware.md).
 
 ## Usage
 
