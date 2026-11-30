@@ -17,3 +17,9 @@ devices:
     address: 2
     limits:
       max_voltage: 24.0
+  - name: usb
+    serial: "0123456789CD"
+    model: DPS-150P
+    limits:
+      max_voltage: 5.25
+      max_current: 2.0

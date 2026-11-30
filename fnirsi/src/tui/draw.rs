@@ -15,7 +15,6 @@
 //! ```
 
 use std::collections::VecDeque;
-use std::fmt::Write as _;
 
 use fnirsi_psu::{ControlPolicy, Mode, ProtectionState, Snapshot};
 use ratatui::Frame;
@@ -321,24 +320,33 @@ fn draw_tabs(frame: &mut Frame<'_>, area: Rect, view: &View) {
 }
 
 /// Builds the block title of the readout from the device identity.
-fn identity(panel: &Panel) -> String {
-    let mut title = format!(" {}", panel.name);
+///
+/// Name, device address and model stand out from the frame; the rest is dimmed.
+fn identity(panel: &Panel) -> Line<'static> {
+    let strong = Style::new().fg(Color::Reset).add_modifier(Modifier::BOLD);
+    let dim = Style::new().fg(DIM);
+    let mut spans = vec![Span::styled(format!(" {}", panel.name), strong)];
+
+    if let Some(state) = &panel.status.state {
+        spans.push(Span::styled(format!(" #{}", state.address), strong));
+    }
 
     if let Some((info, _)) = &panel.status.identity {
-        let _ = write!(
-            title,
-            " · {} · HW {} · FW {}",
-            info.model, info.hardware, info.firmware
-        );
+        spans.push(Span::styled(" · ", dim));
+        spans.push(Span::styled(info.model.to_string(), strong));
+        spans.push(Span::styled(
+            format!(" · HW {} · FW {}", info.hardware, info.firmware),
+            dim,
+        ));
     }
 
     if let Some(serial) = &panel.serial {
-        let _ = write!(title, " · SN {serial}");
+        spans.push(Span::styled(format!(" · SN {serial}"), dim));
     }
 
-    title.push(' ');
+    spans.push(Span::raw(" "));
 
-    title
+    Line::from(spans)
 }
 
 /// Draws the large voltage, current and power readouts with their status badges.
@@ -373,12 +381,8 @@ fn draw_readout(frame: &mut Frame<'_>, area: Rect, panel: &Panel) {
         &mode_badge(&state),
     );
     lines.push(Line::from(""));
-    lines.extend(big(
-        &format!("{:6.3}", measured.current),
-        "A",
-        CURRENT,
-        &output_badge(&state),
-    ));
+    let (current, unit) = current_text(measured.current, panel.current_step());
+    lines.extend(big(&current, unit, CURRENT, &output_badge(&state)));
     lines.push(Line::from(""));
     lines.extend(big(
         &format!("{:6.2}", measured.power),
@@ -388,6 +392,20 @@ fn draw_readout(frame: &mut Frame<'_>, area: Rect, panel: &Panel) {
     ));
 
     frame.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+/// Formats a measured current to the resolution `step` of the device, in amperes.
+///
+/// At 1 mA resolution the value is shown in amperes. A finer resolution ranges down to
+/// milliamperes below 1 A and to microamperes below 1 mA.
+fn current_text(amps: f32, step: f32) -> (String, &'static str) {
+    if step >= 1e-3 || amps.abs() >= 1.0 {
+        (format!("{amps:6.3}"), "A")
+    } else if amps.abs() >= 1e-3 {
+        (format!("{:7.3}", amps * 1e3), "mA")
+    } else {
+        (format!("{:6.0}", amps * 1e6), "µA")
+    }
 }
 
 /// Builds the three lines of one large readout: digits, unit and a badge on the middle row.
@@ -580,17 +598,27 @@ fn draw_history(frame: &mut Frame<'_>, area: Rect, panel: &Panel) {
         Layout::vertical([Constraint::Ratio(1, 2), Constraint::Ratio(1, 2)]).areas(inner);
 
     frame.render_widget(block, area);
-    draw_graph(frame, voltage, "V", &panel.voltage_history, VOLTAGE);
-    draw_graph(frame, current, "A", &panel.current_history, CURRENT);
+    let step = panel.current_step();
+    draw_graph(frame, voltage, &panel.voltage_history, VOLTAGE, |peak| {
+        format!(" V  peak {}.{:03}", peak / 1000, peak % 1000)
+    });
+    draw_graph(frame, current, &panel.current_history, CURRENT, |peak| {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "exact up to 2^24 steps, far above any rated current"
+        )]
+        let (value, unit) = current_text(peak as f32 * step, step);
+        format!(" A  peak {} {unit}", value.trim_start())
+    });
 }
 
-/// Draws one history graph with a label line that names its peak.
+/// Draws one history graph with a label line that `peak_label` builds from its peak.
 fn draw_graph(
     frame: &mut Frame<'_>,
     area: Rect,
-    unit: &str,
     history: &VecDeque<u64>,
     colour: Color,
+    peak_label: impl Fn(u64) -> String,
 ) {
     if area.height < 2 {
         return;
@@ -603,7 +631,7 @@ fn draw_graph(
         .copied()
         .collect();
     let peak = visible.iter().max().copied().unwrap_or(0);
-    let text = format!(" {unit}  peak {}.{:03}", peak / 1000, peak % 1000);
+    let text = peak_label(peak);
 
     frame.render_widget(
         Paragraph::new(Span::styled(text, Style::new().fg(DIM))),
@@ -768,6 +796,21 @@ mod tests {
         ] {
             assert!(text.contains(expected), "missing {expected} in\n{text}");
         }
+    }
+
+    /// A current is ranged down to mA and µA only on a device that resolves microamperes.
+    #[test]
+    fn current_ranges_by_resolution() {
+        let text = |amps, step| {
+            let (value, unit) = current_text(amps, step);
+            format!("{} {unit}", value.trim())
+        };
+
+        assert_eq!(text(0.000_457_2, 1e-3), "0.000 A");
+        assert_eq!(text(1.5, 1e-6), "1.500 A");
+        assert_eq!(text(0.123_456, 1e-6), "123.456 mA");
+        assert_eq!(text(0.000_457_2, 1e-6), "457 µA");
+        assert_eq!(text(0.0, 1e-6), "0 µA");
     }
 
     /// The confirmation names the device it would switch on.

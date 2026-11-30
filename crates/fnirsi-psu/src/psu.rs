@@ -1,7 +1,7 @@
 //! The power supply as a device: operations instead of registers.
 
 use std::collections::VecDeque;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fnirsi_protocol::{Measurements, ProtectionLimits, ProtectionState, Register, Snapshot};
 
@@ -16,6 +16,9 @@ use crate::transport::Transport;
 
 /// Most events kept while nobody calls [`Psu::poll`]. Older ones are dropped.
 const EVENT_LIMIT: usize = 256;
+
+/// Pause between two state reads while a clear pulse waits for the trip to release.
+const RELEASE_POLL: Duration = Duration::from_millis(50);
 
 /// How a connection behaves: what it may do and how patient it is.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -289,12 +292,16 @@ impl<T: Transport> Psu<T> {
     /// ```mermaid
     /// flowchart LR
     ///     save[save setpoints] --> zero[set 0 V / 0 A, read back]
-    ///     zero --> pulse[output on, then off]
+    ///     zero --> pulse[output on until released, then off]
     ///     pulse --> restore[restore setpoints]
     ///     restore --> check{tripped? output on?}
     /// ```
     ///
-    /// The output is never switched on unless the read-back shows exactly 0 V and 0 A.
+    /// The output is never switched on unless the read-back shows exactly 0 V and 0 A. It
+    /// stays on until the trip reads released, at most [`Timing::release_wait`]: a
+    /// DPS-150P keeps the trip latched if the output goes off within about 100 ms. The
+    /// state reads of that wait update the cached state and can queue events, such as the
+    /// protection returning to normal, like any other [`Psu::state`] call.
     /// The saved setpoints are written back only once the output reads off, and without
     /// the operator policy, because they are the device's own values. If the output does
     /// not read off, the setpoints stay at 0 V. Does nothing if no protection has
@@ -348,9 +355,10 @@ impl<T: Transport> Psu<T> {
         }
     }
 
-    /// Sets 0 V / 0 A, checks the read-back, then switches the output on and off again.
+    /// Sets 0 V / 0 A, checks the read-back, then switches the output on, waits for the
+    /// trip to release, and switches it off again.
     ///
-    /// The off write is sent even if the on write failed.
+    /// The off write is sent even if the on write or the wait failed.
     fn pulse_at_zero_volts(&mut self) -> Result<(), Error> {
         self.session.write_f32(Register::SetCurrent.into(), 0.0)?;
         self.session.write_f32(Register::SetVoltage.into(), 0.0)?;
@@ -358,11 +366,30 @@ impl<T: Transport> Psu<T> {
         require_zero(Parameter::Voltage, zeroed.set_voltage)?;
         require_zero(Parameter::Current, zeroed.set_current)?;
 
+        // Wait even if the on write reported an error: the frame may have arrived, and an
+        // output switched off too soon leaves the trip latched. At 0 V / 0 A waiting is
+        // harmless, and a broken link ends the wait at the first failed read.
         let on = self.session.write_u8(Register::Output.into(), 1);
+        self.wait_for_release();
         let off = self.session.write_u8(Register::Output.into(), 0);
         on?;
 
         off
+    }
+
+    /// Reads the state every [`RELEASE_POLL`] until no protection is reported or
+    /// [`Timing::release_wait`] has passed. Reads at least once; a failed read ends the
+    /// wait, since the output must go off either way.
+    fn wait_for_release(&mut self) {
+        let deadline = Instant::now() + self.session.timing().release_wait;
+
+        loop {
+            match self.state() {
+                Ok(state) if state.protection_state == ProtectionState::Normal => return,
+                Ok(_) if Instant::now() < deadline => std::thread::sleep(RELEASE_POLL),
+                _ => return,
+            }
+        }
     }
 
     /// Writes the setpoints back and checks the read-back. Used with the output off.
@@ -508,6 +535,10 @@ impl<T: Transport> Psu<T> {
     ///   the preset *after* the active one, an off-by-one in the firmware. With preset 6
     ///   active they read past the preset table into the settings bytes instead: key event,
     ///   volume, brightness and language.
+    ///
+    /// On a DPS-150P (hardware V1.0, firmware V1.6) the reads of
+    /// [`Register::OverVoltage`] to [`Register::OverTemperature`] agree with the snapshot.
+    /// That does not rule the off-by-one out: its thresholds may not be kept per preset.
     ///
     /// Never use a single read as an authoritative setting or safety limit; the snapshot is
     /// the reference. The firmware analysis behind this is in

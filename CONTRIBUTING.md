@@ -79,6 +79,29 @@ Tests run against the built-in simulator. `crates/fnirsi-psu/tests/hardware.rs` 
 real device and is ignored by default; run it only with nothing connected to the output:
 `FNIRSI_PORT=/dev/ttyACM0 cargo test -p fnirsi-psu --test hardware -- --ignored`.
 
+## Adding a device
+
+The project is open to other FNIRSI devices; a PR or an issue with a register dump is
+welcome.
+
+- **A supply that speaks the IPS3608 / DPS-150 protocol** (a new model, or a new firmware
+  version of a known one) needs:
+  - a `Model` variant in `crates/fnirsi-psu/src/model.rs` with its rating and quirks
+    (level round trip, current resolution, per-preset protection, ...);
+  - what was checked on the real unit, with hardware and firmware version, in the support
+    table and the observations of the README;
+  - ideally a recording (`fnirsi psu sniff --record FILE`) as a test fixture in
+    `crates/fnirsi-psu/tests/fixtures`, and simulator tests (`Simulator::new("<model>")`) for
+    anything that writes.
+- **Another device family** (USB testers, oscilloscopes, soldering stations, ...) uses a
+  different protocol. Give it its own crates, like `fnirsi-protocol` and `fnirsi-psu`, and
+  a subcommand of its own next to `fnirsi psu`. Open an issue first to agree on the shape.
+
+Never trust a single register read for a limit until it is compared with the snapshot on
+the real device; see
+[`docs/ips3608-firmware.md`](https://github.com/sunsided/fnirsi/blob/main/docs/ips3608-firmware.md)
+for how the firmware can disagree with itself.
+
 ## Commits and pull requests
 
 - Commit subjects use the **imperative mood**, like Git itself: "Add parser for pair lists",

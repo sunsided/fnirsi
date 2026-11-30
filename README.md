@@ -20,8 +20,10 @@ Unofficial: not affiliated with or endorsed by FNIRSI. See [Disclaimer](#disclai
 | [`fnirsi-psu`](https://github.com/sunsided/fnirsi/tree/main/crates/fnirsi-psu) | [![crates.io](https://img.shields.io/crates/v/fnirsi-psu.svg)](https://crates.io/crates/fnirsi-psu) | Device API: serial transport, detection, checked writes with read-back, simulator |
 | [`fnirsi`](https://github.com/sunsided/fnirsi/tree/main/fnirsi) | [![crates.io](https://img.shields.io/crates/v/fnirsi.svg)](https://crates.io/crates/fnirsi) | One binary with a command line, a terminal UI and an MCP server |
 
-FNIRSI devices of other families (for example the FNB USB testers) use different
-protocols and are not covered.
+Other FNIRSI devices are welcome. A supply that speaks this protocol needs a model entry
+and its quirks; other device families (for example the FNB USB testers) use different
+protocols and would get a crate and a subcommand of their own. See
+[Adding a device](https://github.com/sunsided/fnirsi/blob/main/CONTRIBUTING.md#adding-a-device).
 
 <!-- START doctoc generated TOC please keep comment here to allow auto update -->
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
@@ -44,12 +46,14 @@ protocols and are not covered.
 
 | | IPS3608 (hardware V1.1, firmware V1.3) | DPS-150 / DPS-150P |
 |---|---|---|
-| Frame format, checksum, session | verified on hardware | from third-party documentation |
-| Identity and 139-byte snapshot | verified on hardware | from third-party documentation |
-| Setpoints, output on/off | verified on hardware, no load | not verified |
-| Protection thresholds, presets, brightness, volume | verified on hardware | not verified |
+| Frame format, checksum, session | verified on hardware | verified on a DPS-150P (hardware V1.0, firmware V1.6) |
+| Identity and 139-byte snapshot | verified on hardware | verified on a DPS-150P |
+| Setpoints, output on/off | verified on hardware, no load | verified on a DPS-150P, no load and 10 Ω |
+| Brightness, volume | verified on hardware | verified on a DPS-150P |
+| Protection thresholds, presets | verified on hardware | verified on a DPS-150P |
 | Protection trips without load (OVP, OTP), clearing | verified on hardware | not verified |
-| Behaviour under load (OCP, OPP, CC) | not verified | not verified |
+| Behaviour under load (OCP, OPP, CC), clearing | verified with 10 Ω on firmware V1.9, 1.1 W | verified on a DPS-150P with 10 Ω, up to 2.5 W |
+| Capacity and energy counters | verified with 10 Ω on firmware V1.9 | not verified |
 
 On firmware V1.9 the same unit was checked with reads, a full register dump and the
 hardware test (`tests/hardware.rs`); it behaves like V1.3 there.
@@ -59,7 +63,8 @@ The protocol facts come from the hardware-verified notes of
 [brandonjank/ips3608-control](https://github.com/brandonjank/ips3608-control) (IPS3608,
 hardware V1.1, firmware V1.3). No code was taken from either. The IPS3608 column was then
 checked against a real unit; a recording of it is a test fixture in
-`crates/fnirsi-psu/tests/fixtures`. DPS-150 support is tested against a simulator only.
+`crates/fnirsi-psu/tests/fixtures`. A DPS-150P has been read and its brightness and volume
+written; everything else on the DPS-150 line is tested against a simulator only.
 
 Observed on the IPS3608:
 
@@ -82,6 +87,33 @@ Observed on the IPS3608:
 - The fan switches on at 35 °C and off below 30 °C, at full speed.
 - The display style (light or dark) cannot be read or set over serial.
 - It ships with an over-power threshold of 295.2 W but reports an upper bound of 288 W.
+- Under load (firmware V1.9, 10 Ω at 3.3 V): CV holds 3.300 V / 0.329 A, and a 0.1 A limit
+  gives CC at 0.100 A / 0.985 V. A multimeter at the resistor read 3.277 V, 23 mV below
+  the reported 3.300 V, about what 70 mΩ of leads and banana plugs drop at 0.33 A.
+- OCP and OPP trips switch the output off and latch as states 2 and 3. Switching the
+  output on releases them within about 100 ms, so `fnirsi psu clear` works.
+- The capacity (Ah) and energy (Wh) counters run only while the output is on and energy
+  metering is switched on at the panel (`0xD8` = 1); they keep their value afterwards.
+  59 s at 0.329 A / 1.087 W counted 5.41 mAh and 17.80 mWh.
+
+Observed on the DPS-150P (hardware V1.0, firmware V1.6):
+
+- Brightness and volume are stored as levels: all 16 values (0 to 15) read back exactly as
+  written.
+- Single reads of the protection thresholds (`0xD1`–`0xD4`) agree with the snapshot. This
+  does not prove the IPS3608's off-by-one absent: the thresholds may be global rather than
+  kept per preset. The device API reads the snapshot either way.
+- The measured current arrives with sub-milliampere digits. The terminal UI shows it in
+  µA and mA on the DPS-150P; on the other models those digits are noise and it shows
+  amperes to 1 mA.
+- A request right after the session open is answered: the 500 ms settle is not needed on
+  this firmware. DTR and RTS make no difference.
+- Into 10 Ω it holds 3.00 V / 0.297 A in CV, and 1.98 V / 0.197 A in CC at a 0.2 A limit.
+  OCP and OPP trips switch the output off and latch as states 2 and 3.
+- Switching the output on releases a latched trip only after 60 to 360 ms. Switched off
+  sooner, the trip stays latched, and writing setpoints back then turns state 2 into 10,
+  which only the panel's output key cleared. `fnirsi psu clear` therefore keeps the output
+  on at 0 V / 0 A until the trip reads released, at most 1.5 s.
 
 The firmware analysis behind several of these points is in
 [`docs/ips3608-firmware.md`](https://github.com/sunsided/fnirsi/blob/main/docs/ips3608-firmware.md).
@@ -157,6 +189,12 @@ devices:
       current: 0.2
   - name: motor
     address: 2                  # pinned by the front-panel device address only
+  - name: usb
+    serial: "0123456789CD"
+    model: DPS-150P
+    limits:
+      max_voltage: 5.25
+      max_current: 2.0
 ```
 
 Each entry needs a `serial`, an `address` (System settings, Device Address on the front
@@ -186,6 +224,11 @@ the panel, so give every supply on the bench its own.
 `fnirsi tui` shows one tab per device with large voltage, current and power readouts,
 setpoints, supply data, protection thresholds, presets and a history graph. The layout
 is in the style of a bench supply front panel; it is not a copy of the device screen.
+The panel title shows the device name, its front-panel address (`#N`) and its model.
+
+Without `--bench`, `--port` or `--serial`, the UI takes every attached supply, and a
+supply plugged in while it runs gets a tab of its own; under `--mcp` it is offered to
+MCP clients too. Only ports that report a USB serial number are added this way.
 
 | Key | Action |
 | --- | --- |

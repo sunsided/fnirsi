@@ -15,11 +15,12 @@
 //! ```
 //!
 //! A worker that loses its device keeps trying to reconnect, by serial number where the
-//! device is pinned.
+//! device is pinned. Devices can be added while the hub runs, never removed, so a
+//! device keeps its position.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -153,8 +154,8 @@ pub fn wait<R>(reply: &Reply<R>) -> Result<R> {
 /// [`Hub::shutdown`] stops the workers, which closes the sessions and so unlocks the
 /// front panels. Outputs stay as they are. Dropping the hub does the same.
 pub struct Hub {
-    /// The devices, in selection order. Never empty.
-    devices: Vec<Device>,
+    /// The devices, in the order they were added.
+    devices: RwLock<Vec<Arc<Device>>>,
     /// Set to end the workers.
     shutdown: Arc<AtomicBool>,
     /// The worker threads that have not been joined yet.
@@ -167,41 +168,57 @@ impl Hub {
     /// Returns at once; the workers connect in the background.
     #[must_use]
     pub fn start(targets: Vec<(Target, ControlPolicy)>) -> Self {
-        let shutdown = Arc::new(AtomicBool::new(false));
-        let mut devices = Vec::new();
-        let mut workers = Vec::new();
+        let hub = Self {
+            devices: RwLock::new(Vec::new()),
+            shutdown: Arc::new(AtomicBool::new(false)),
+            workers: Mutex::new(Vec::new()),
+        };
 
         for (target, policy) in targets {
-            let (tasks, queue) = mpsc::channel();
-            let status = Arc::new(Mutex::new(Status::default()));
-            devices.push(Device {
-                name: target.name.clone(),
-                serial: target.serial.clone(),
-                policy,
-                tasks,
-                status: Arc::clone(&status),
-            });
-            let worker = Worker {
-                target,
-                policy,
-                queue,
-                status,
-                shutdown: Arc::clone(&shutdown),
-            };
-            workers.push(thread::spawn(move || worker.run()));
+            hub.attach(target, policy);
         }
 
-        Self {
-            devices,
-            shutdown,
-            workers: Mutex::new(workers),
-        }
+        hub
     }
 
-    /// Returns the devices in selection order.
+    /// Adds a device under the operator's `policy` and starts its worker.
+    ///
+    /// The device goes after the existing ones. Returns at once; the worker connects in
+    /// the background.
+    pub fn attach(&self, target: Target, policy: ControlPolicy) {
+        let (tasks, queue) = mpsc::channel();
+        let status = Arc::new(Mutex::new(Status::default()));
+        let device = Device {
+            name: target.name.clone(),
+            serial: target.serial.clone(),
+            policy,
+            tasks,
+            status: Arc::clone(&status),
+        };
+        let worker = Worker {
+            target,
+            policy,
+            queue,
+            status,
+            shutdown: Arc::clone(&self.shutdown),
+        };
+        self.workers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(thread::spawn(move || worker.run()));
+        self.devices
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Arc::new(device));
+    }
+
+    /// Returns the devices in the order they were added.
     #[must_use]
-    pub fn devices(&self) -> &[Device] {
-        &self.devices
+    pub fn devices(&self) -> Vec<Arc<Device>> {
+        self.devices
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Returns the device called `name`, or the only device if `name` is `None`.
@@ -211,15 +228,16 @@ impl Hub {
     /// Fails with the list of names if the name is unknown, or missing with several
     /// devices to choose from.
     #[cfg(any(feature = "mcp", test))]
-    pub fn find(&self, name: Option<&str>) -> Result<&Device> {
+    pub fn find(&self, name: Option<&str>) -> Result<Arc<Device>> {
+        let devices = self.devices();
         let found = match name {
-            Some(name) => self.devices.iter().find(|device| device.name == name),
-            None if self.devices.len() == 1 => self.devices.first(),
+            Some(name) => devices.iter().find(|device| device.name == name),
+            None if devices.len() == 1 => devices.first(),
             None => None,
         };
 
-        found.ok_or_else(|| {
-            let names: Vec<&str> = self.devices.iter().map(|d| d.name.as_str()).collect();
+        found.cloned().ok_or_else(|| {
+            let names: Vec<&str> = devices.iter().map(|d| d.name.as_str()).collect();
             let wanted = name.map_or_else(
                 || "no device named".to_owned(),
                 |n| format!("no device \"{n}\""),
@@ -235,9 +253,10 @@ impl Hub {
     #[cfg(any(feature = "mcp", test))]
     #[must_use]
     pub fn all_off(&self) -> Vec<(String, Result<()>)> {
-        let replies: Vec<_> = self.devices.iter().map(Device::off).collect();
+        let devices = self.devices();
+        let replies: Vec<_> = devices.iter().map(|device| device.off()).collect();
 
-        self.devices
+        devices
             .iter()
             .zip(replies)
             .map(|(device, reply)| (device.name.clone(), wait(&reply)))
@@ -504,6 +523,26 @@ pub mod tests {
         assert!(hub.all_off().iter().all(|(_, outcome)| outcome.is_ok()));
         assert!(!read("a").output);
         assert!(!read("b").output);
+    }
+
+    /// A device attached to a running hub goes last and comes online.
+    #[test]
+    fn attached_device_comes_online() {
+        let hub = hub();
+        let bench =
+            Bench::parse("devices:\n  - name: c\n    serial: \"sim:c\"\n").expect("valid bench");
+        let target = select::from_bench(&bench, None, &[])
+            .expect("resolves")
+            .remove(0);
+        hub.attach(target, ControlPolicy::default());
+        let device = &hub.devices()[2];
+        let deadline = Instant::now() + Duration::from_secs(10);
+
+        assert_eq!(device.name, "c");
+        while device.status().reach != Reach::Online {
+            assert!(Instant::now() < deadline, "c comes online");
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// The policy of a request applies to that request.

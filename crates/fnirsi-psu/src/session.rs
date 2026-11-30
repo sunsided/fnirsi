@@ -15,14 +15,20 @@ const INBOX_LIMIT: usize = 256;
 /// Delays the devices need. The defaults were measured on real hardware by others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timing {
-    /// Pause after the session open and close frames. The DPS-150 drops a request sent
-    /// sooner than about half a second.
+    /// Pause after the session open and close frames. Third-party notes on the DPS-150
+    /// (firmware V1.2) report a request sent sooner than about half a second being
+    /// dropped; a DPS-150P on firmware V1.6 answered one sent at once.
     pub session_settle: Duration,
     /// Pause after every write. Writes are not acknowledged, and a frame sent sooner than
     /// about 50 ms can be lost.
     pub set_settle: Duration,
     /// How long to wait for the reply to a read request.
     pub response_timeout: Duration,
+    /// How long [`Psu::clear_protection`](crate::Psu::clear_protection) keeps the output
+    /// on at 0 V / 0 A for the device to release a latched trip. The output goes off as
+    /// soon as the trip reads released. A DPS-150P (firmware V1.6) took 60 to 360 ms;
+    /// switched off sooner, the trip stays latched.
+    pub release_wait: Duration,
 }
 
 impl Default for Timing {
@@ -31,6 +37,7 @@ impl Default for Timing {
             session_settle: Duration::from_millis(500),
             set_settle: Duration::from_millis(100),
             response_timeout: Duration::from_secs(1),
+            release_wait: Duration::from_millis(1500),
         }
     }
 }
@@ -67,6 +74,11 @@ pub(crate) struct Session<T: Transport> {
 }
 
 impl<T: Transport> Session<T> {
+    /// Returns the delays this session respects.
+    pub(crate) const fn timing(&self) -> &Timing {
+        &self.timing
+    }
+
     /// Sends the session open frame and waits for the device to settle.
     pub(crate) fn open(transport: T, timing: Timing) -> Result<Self, Error> {
         let mut session = Self::begin(transport, timing)?;
