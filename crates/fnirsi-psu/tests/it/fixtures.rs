@@ -9,12 +9,16 @@ use crate::assert_close;
 /// identity, snapshot, single registers and pushed telemetry. Output off, no load.
 const IPS3608_CAPTURE: &[u8] = include_bytes!("../fixtures/ips3608-hw1.1-fw1.3/capture.bin");
 
-/// Decodes the capture in chunks of `chunk` bytes into register and payload pairs.
-fn frames(chunk: usize) -> Vec<(u8, Vec<u8>)> {
+/// Everything a DPS-150P (hardware V1.0, firmware V1.6) sent during one `fnirsi psu sniff`,
+/// from a 20 V DC input. Output off, no load.
+const DPS150P_CAPTURE: &[u8] = include_bytes!("../fixtures/dps150p-hw1.0-fw1.6/capture.bin");
+
+/// Decodes `capture` in chunks of `chunk` bytes into register and payload pairs.
+fn decode(capture: &[u8], chunk: usize) -> Vec<(u8, Vec<u8>)> {
     let mut decoder = Decoder::new();
     let mut frames = Vec::new();
 
-    for bytes in IPS3608_CAPTURE.chunks(chunk) {
+    for bytes in capture.chunks(chunk) {
         decoder.push(bytes, |result| {
             let frame = result.expect("the capture holds no garbage and no bad checksum");
             frames.push((frame.register, frame.payload.to_vec()));
@@ -22,6 +26,11 @@ fn frames(chunk: usize) -> Vec<(u8, Vec<u8>)> {
     }
 
     frames
+}
+
+/// Decodes the IPS3608 capture in chunks of `chunk` bytes.
+fn frames(chunk: usize) -> Vec<(u8, Vec<u8>)> {
+    decode(IPS3608_CAPTURE, chunk)
 }
 
 /// Returns the payload of the first frame for `register`.
@@ -94,4 +103,72 @@ fn real_single_registers_disagree_with_snapshot() {
 
     assert_eq!(payload(&frames, Register::Brightness), [100]);
     assert!(max_voltage > 46.0, "single register reports {max_voltage}");
+}
+
+/// Reads the `f32` payload of the first frame for `register`.
+fn float(frames: &[(u8, Vec<u8>)], register: Register) -> f32 {
+    fnirsi_psu::protocol::value::parse_f32(payload(frames, register)).expect("four bytes")
+}
+
+/// The DPS-150P capture decodes without a single error, however it is fragmented.
+#[test]
+fn dps150p_capture_decodes_cleanly_at_any_fragmentation() {
+    let whole = decode(DPS150P_CAPTURE, DPS150P_CAPTURE.len());
+
+    assert_eq!(whole.len(), 34);
+
+    for chunk in [1, 7, 64] {
+        assert_eq!(decode(DPS150P_CAPTURE, chunk), whole, "chunk size {chunk}");
+    }
+}
+
+/// The DPS-150P names itself and its versions in plain ASCII.
+#[test]
+fn dps150p_identity_is_recognised() {
+    let frames = decode(DPS150P_CAPTURE, 64);
+
+    assert_eq!(
+        Model::from_name(&String::from_utf8_lossy(payload(&frames, Register::Model))),
+        Model::Dps150P
+    );
+    assert_eq!(payload(&frames, Register::HardwareVersion), b"V1.0");
+    assert_eq!(payload(&frames, Register::FirmwareVersion), b"V1.6");
+}
+
+/// The DPS-150P snapshot has the documented layout, and unlike the IPS3608 it reports the
+/// measured input voltage and brightness levels.
+#[test]
+fn dps150p_snapshot_parses() {
+    let frames = decode(DPS150P_CAPTURE, 64);
+    let bytes = payload(&frames, Register::Snapshot);
+    let snapshot = Snapshot::parse(bytes).expect("snapshot parses");
+
+    assert_eq!(bytes.len(), Snapshot::LEN);
+    assert!(
+        (snapshot.input_voltage - 20.02).abs() < 0.05,
+        "{}",
+        snapshot.input_voltage
+    );
+    assert_close(snapshot.set_voltage, 5.0);
+    assert_close(snapshot.set_current, 1.0);
+    assert_close(snapshot.protection.over_voltage, 30.0);
+    assert_close(snapshot.protection.over_current, 5.1);
+    assert_close(snapshot.protection.over_power, 150.0);
+    assert_close(snapshot.protection.over_temperature, 80.0);
+    assert_eq!(snapshot.brightness, 10);
+    assert_eq!(
+        payload(&frames, Register::Brightness),
+        [snapshot.brightness]
+    );
+    assert!(!snapshot.output);
+    assert_eq!(snapshot.protection_state, ProtectionState::Normal);
+}
+
+/// The DPS-150P reports its voltage ceiling as the input voltage minus 0.2 V.
+#[test]
+fn dps150p_ceiling_follows_the_input() {
+    let frames = decode(DPS150P_CAPTURE, 64);
+    let margin = float(&frames, Register::InputVoltage) - float(&frames, Register::MaxVoltage);
+
+    assert!((margin - 0.2).abs() < 0.01, "margin {margin}");
 }
