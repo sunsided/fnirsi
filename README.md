@@ -52,7 +52,8 @@ protocols and would get a crate and a subcommand of their own. See
 | Brightness, volume | verified on hardware | verified on a DPS-150P |
 | Protection thresholds, presets | verified on hardware | verified on a DPS-150P |
 | Protection trips without load (OVP, OTP), clearing | verified on hardware | not verified |
-| Behaviour under load (OCP, OPP, CC) | not verified | verified on a DPS-150P with 10 Ω, up to 2.5 W; clearing too |
+| Behaviour under load (OCP, OPP, CC), clearing | verified with 10 Ω on firmware V1.9, 1.1 W | verified on a DPS-150P with 10 Ω, up to 2.5 W |
+| Capacity and energy counters | verified with 10 Ω on firmware V1.9 | not verified |
 
 On firmware V1.9 the same unit was checked with reads, a full register dump and the
 hardware test (`tests/hardware.rs`); it behaves like V1.3 there.
@@ -86,6 +87,14 @@ Observed on the IPS3608:
 - The fan switches on at 35 °C and off below 30 °C, at full speed.
 - The display style (light or dark) cannot be read or set over serial.
 - It ships with an over-power threshold of 295.2 W but reports an upper bound of 288 W.
+- Under load (firmware V1.9, 10 Ω at 3.3 V): CV holds 3.300 V / 0.329 A, and a 0.1 A limit
+  gives CC at 0.100 A / 0.985 V. A multimeter at the resistor read 3.277 V, 23 mV below
+  the reported 3.300 V, about what 70 mΩ of leads and banana plugs drop at 0.33 A.
+- OCP and OPP trips switch the output off and latch as states 2 and 3. Switching the
+  output on releases them within about 100 ms, so `fnirsi psu clear` works.
+- The capacity (Ah) and energy (Wh) counters run only while the output is on and energy
+  metering is switched on at the panel (`0xD8` = 1); they keep their value afterwards.
+  59 s at 0.329 A / 1.087 W counted 5.41 mAh and 17.80 mWh.
 
 Observed on the DPS-150P (hardware V1.0, firmware V1.6):
 
