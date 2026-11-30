@@ -48,11 +48,11 @@ protocols and would get a crate and a subcommand of their own. See
 |---|---|---|
 | Frame format, checksum, session | verified on hardware | verified on a DPS-150P (hardware V1.0, firmware V1.6) |
 | Identity and 139-byte snapshot | verified on hardware | verified on a DPS-150P |
-| Setpoints, output on/off | verified on hardware, no load | not verified |
+| Setpoints, output on/off | verified on hardware, no load | verified on a DPS-150P, no load and 10 Ω |
 | Brightness, volume | verified on hardware | verified on a DPS-150P |
-| Protection thresholds, presets | verified on hardware | read on a DPS-150P; writes not verified |
+| Protection thresholds, presets | verified on hardware | verified on a DPS-150P |
 | Protection trips without load (OVP, OTP), clearing | verified on hardware | not verified |
-| Behaviour under load (OCP, OPP, CC) | not verified | not verified |
+| Behaviour under load (OCP, OPP, CC) | not verified | verified on a DPS-150P with 10 Ω, up to 2.5 W; clearing too |
 
 On firmware V1.9 the same unit was checked with reads, a full register dump and the
 hardware test (`tests/hardware.rs`); it behaves like V1.3 there.
@@ -97,6 +97,14 @@ Observed on the DPS-150P (hardware V1.0, firmware V1.6):
 - The measured current arrives with sub-milliampere digits. The terminal UI shows it in
   µA and mA on the DPS-150P; on the other models those digits are noise and it shows
   amperes to 1 mA.
+- A request right after the session open is answered: the 500 ms settle is not needed on
+  this firmware. DTR and RTS make no difference.
+- Into 10 Ω it holds 3.00 V / 0.297 A in CV, and 1.98 V / 0.197 A in CC at a 0.2 A limit.
+  OCP and OPP trips switch the output off and latch as states 2 and 3.
+- Switching the output on releases a latched trip only after 60 to 360 ms. Switched off
+  sooner, the trip stays latched, and writing setpoints back then turns state 2 into 10,
+  which only the panel's output key cleared. `fnirsi psu clear` therefore keeps the output
+  on at 0 V / 0 A until the trip reads released, at most 1.5 s.
 
 The firmware analysis behind several of these points is in
 [`docs/ips3608-firmware.md`](https://github.com/sunsided/fnirsi/blob/main/docs/ips3608-firmware.md).

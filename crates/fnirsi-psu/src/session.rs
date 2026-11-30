@@ -15,8 +15,9 @@ const INBOX_LIMIT: usize = 256;
 /// Delays the devices need. The defaults were measured on real hardware by others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timing {
-    /// Pause after the session open and close frames. The DPS-150 drops a request sent
-    /// sooner than about half a second.
+    /// Pause after the session open and close frames. Third-party notes on the DPS-150
+    /// (firmware V1.2) report a request sent sooner than about half a second being
+    /// dropped; a DPS-150P on firmware V1.6 answered one sent at once.
     pub session_settle: Duration,
     /// Pause after every write. Writes are not acknowledged, and a frame sent sooner than
     /// about 50 ms can be lost.
