@@ -370,6 +370,7 @@ mod tests {
                 session_settle: Duration::ZERO,
                 set_settle: Duration::ZERO,
                 response_timeout: Duration::from_millis(50),
+                release_wait: Duration::ZERO,
             };
             let config = Config {
                 policy: ControlPolicy::UNRESTRICTED,
