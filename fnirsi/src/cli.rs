@@ -73,8 +73,28 @@ impl Cli {
 /// The subcommands.
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// List serial ports that look like a supported power supply.
+    /// List serial ports that look like a supported device.
     Devices,
+    /// Read or change a power supply.
+    #[command(subcommand)]
+    Psu(PsuCommand),
+    /// Check or apply a workbench file. Needs `--bench`.
+    #[command(subcommand)]
+    Bench(BenchCommand),
+    /// Interactive terminal UI for all selected devices.
+    #[cfg(feature = "tui")]
+    Tui(TuiArgs),
+    /// Serve the Model Context Protocol for all selected devices, on stdio or HTTP.
+    ///
+    /// For a device without limits from the command line or the workbench file, the
+    /// server allows at most 5.5 V, 0.5 A and 2.5 W.
+    #[cfg(feature = "mcp")]
+    Mcp(McpArgs),
+}
+
+/// The `psu` subcommands.
+#[derive(Debug, Subcommand)]
+pub enum PsuCommand {
     /// Show model, versions and limits.
     Info,
     /// Show setpoints, measurements and protection state.
@@ -115,23 +135,11 @@ pub enum Command {
     },
     /// Log every frame exchanged with the device. Sends read requests only.
     Sniff(SniffArgs),
-    /// Switch off the output of every selected device, without waiting on any one.
+    /// Switch off the output of every selected power supply, without waiting on any one.
     ///
     /// Selects all attached devices unless a port, a serial number or a workbench file
     /// narrows it down. Exits with an error if a device did not confirm.
     Off,
-    /// Check or apply a workbench file. Needs `--bench`.
-    #[command(subcommand)]
-    Bench(BenchCommand),
-    /// Interactive terminal UI for all selected devices.
-    #[cfg(feature = "tui")]
-    Tui(TuiArgs),
-    /// Serve the Model Context Protocol for all selected devices, on stdio or HTTP.
-    ///
-    /// For a device without limits from the command line or the workbench file, the
-    /// server allows at most 5.5 V, 0.5 A and 2.5 W.
-    #[cfg(feature = "mcp")]
-    Mcp(McpArgs),
 }
 
 /// The `bench` subcommands.
@@ -279,9 +287,16 @@ mod tests {
     /// The device selectors exclude each other, and `--device` needs a bench.
     #[test]
     fn selectors_are_exclusive() {
-        assert!(Cli::try_parse_from(["fnirsi", "--port", "sim", "--serial", "A", "off"]).is_err());
-        assert!(Cli::try_parse_from(["fnirsi", "--bench", "b", "--serial", "A", "off"]).is_err());
-        assert!(Cli::try_parse_from(["fnirsi", "--bench", "b", "--device", "a", "off"]).is_ok());
+        assert!(
+            Cli::try_parse_from(["fnirsi", "--port", "sim", "--serial", "A", "psu", "off"])
+                .is_err()
+        );
+        assert!(
+            Cli::try_parse_from(["fnirsi", "--bench", "b", "--serial", "A", "psu", "off"]).is_err()
+        );
+        assert!(
+            Cli::try_parse_from(["fnirsi", "--bench", "b", "--device", "a", "psu", "off"]).is_ok()
+        );
     }
 
     /// The environment selects a device only if the command line does not.
@@ -293,9 +308,9 @@ mod tests {
                 .expect("parses")
                 .with_environment(environment)
         };
-        let explicit = parse(&["fnirsi", "--serial", "A", "off"]);
-        let implicit = parse(&["fnirsi", "off"]);
-        let port_only = Cli::try_parse_from(["fnirsi", "off"])
+        let explicit = parse(&["fnirsi", "--serial", "A", "psu", "off"]);
+        let implicit = parse(&["fnirsi", "psu", "off"]);
+        let port_only = Cli::try_parse_from(["fnirsi", "psu", "off"])
             .expect("parses")
             .with_environment(|name| (name == "FNIRSI_PORT").then(|| "sim".to_owned()));
 
@@ -309,18 +324,21 @@ mod tests {
     #[test]
     fn limits_must_be_meaningful() {
         for bad in ["nan", "inf", "-1"] {
-            assert!(Cli::try_parse_from(["fnirsi", "--max-voltage", bad, "status"]).is_err());
+            assert!(
+                Cli::try_parse_from(["fnirsi", "--max-voltage", bad, "psu", "status"]).is_err()
+            );
         }
 
-        let cli = Cli::try_parse_from(["fnirsi", "--max-current", "0.5", "status"]).expect("ok");
+        let cli =
+            Cli::try_parse_from(["fnirsi", "--max-current", "0.5", "psu", "status"]).expect("ok");
         assert_eq!(cli.max_current, Some(0.5));
     }
 
-    /// `set` needs at least one setpoint.
+    /// `psu set` needs at least one setpoint.
     #[test]
     fn set_requires_a_setpoint() {
-        assert!(Cli::try_parse_from(["fnirsi", "set"]).is_err());
-        assert!(Cli::try_parse_from(["fnirsi", "set", "-v", "3.3"]).is_ok());
-        assert!(Cli::try_parse_from(["fnirsi", "set", "-v", "3.3", "-c", "0.2"]).is_ok());
+        assert!(Cli::try_parse_from(["fnirsi", "psu", "set"]).is_err());
+        assert!(Cli::try_parse_from(["fnirsi", "psu", "set", "-v", "3.3"]).is_ok());
+        assert!(Cli::try_parse_from(["fnirsi", "psu", "set", "-v", "3.3", "-c", "0.2"]).is_ok());
     }
 }
