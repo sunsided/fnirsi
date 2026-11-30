@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.6](https://github.com/sunsided/fnirsi/compare/fnirsi-v0.1.5...fnirsi-v0.1.6) - 2026-11-30
+
+### Changed
+
+- Print shell completion scripts
+- Point moved power supply commands to psu
+- Move the power supply commands under a psu subcommand
+
 ## [0.1.5](https://github.com/sunsided/fnirsi/compare/fnirsi-v0.1.4...fnirsi-v0.1.5) - 2026-11-29
 
 ### Changed
