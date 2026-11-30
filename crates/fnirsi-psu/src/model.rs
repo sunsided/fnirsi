@@ -85,6 +85,18 @@ impl Model {
         }
     }
 
+    /// Returns the smallest step of the measured current, in amperes.
+    ///
+    /// The DPS-150P measures in microamperes. The other models measure in milliamperes;
+    /// the digits they send below that are noise. Setpoints resolve 1 mA on every model.
+    #[must_use]
+    pub const fn current_resolution(&self) -> f32 {
+        match self {
+            Self::Dps150P => 1e-6,
+            _ => 1e-3,
+        }
+    }
+
     /// Returns the accepted brightness register values, or `None` for an unknown model.
     #[must_use]
     pub const fn brightness_range(&self) -> Option<RangeInclusive<u8>> {
@@ -190,6 +202,8 @@ mod tests {
         assert_eq!(Model::from_name("IPS3608"), Model::Ips3608);
         assert_eq!(Model::from_name(" dps-150\0\0"), Model::Dps150);
         assert_eq!(Model::from_name("DPS-150P"), Model::Dps150P);
+        assert!(Model::Dps150P.current_resolution() < Model::Dps150.current_resolution());
+        assert!((Model::Ips3608.current_resolution() - 1e-3).abs() < f32::EPSILON);
     }
 
     /// The IPS3608 brightness round trip matches the levels measured on a real unit.

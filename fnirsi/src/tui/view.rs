@@ -132,7 +132,8 @@ pub struct Panel {
     pub status: Status,
     /// Measured voltage in millivolts, oldest first. At most [`HISTORY`] samples.
     pub voltage_history: VecDeque<u64>,
-    /// Measured current in milliamperes, oldest first. At most [`HISTORY`] samples.
+    /// Measured current in steps of [`Panel::current_step`], oldest first. At most
+    /// [`HISTORY`] samples.
     pub current_history: VecDeque<u64>,
     /// The last protection seen tripped since the output was last seen on. `None` if the
     /// output has been on since, or nothing tripped while the UI watched.
@@ -183,6 +184,16 @@ impl Panel {
         self.status.state.is_some_and(|state| state.output)
     }
 
+    /// Returns the smallest step of the measured current in amperes: 1 µA on a model that
+    /// measures microamperes, 1 mA otherwise and while the model is not known yet.
+    #[must_use]
+    pub fn current_step(&self) -> f32 {
+        self.status
+            .identity
+            .as_ref()
+            .map_or(1e-3, |(info, _)| info.model.current_resolution())
+    }
+
     /// Appends the current measurements to the history. Does nothing while offline.
     pub fn sample(&mut self) {
         if !self.is_online() {
@@ -190,14 +201,24 @@ impl Panel {
         }
 
         if let Some(state) = self.status.state {
-            push_sample(&mut self.voltage_history, state.measurements.voltage);
-            push_sample(&mut self.current_history, state.measurements.current);
+            let current_scale = (1.0 / self.current_step()).round();
+            push_sample(
+                &mut self.voltage_history,
+                state.measurements.voltage,
+                1000.0,
+            );
+            push_sample(
+                &mut self.current_history,
+                state.measurements.current,
+                current_scale,
+            );
         }
     }
 }
 
-/// Appends a measurement to a history in thousandths, dropping the oldest when full.
-fn push_sample(history: &mut VecDeque<u64>, value: f32) {
+/// Appends a measurement to a history in steps of `1 / scale`, dropping the oldest when
+/// full.
+fn push_sample(history: &mut VecDeque<u64>, value: f32, scale: f32) {
     if history.len() == HISTORY {
         history.pop_front();
     }
@@ -208,7 +229,7 @@ fn push_sample(history: &mut VecDeque<u64>, value: f32) {
         clippy::cast_sign_loss,
         reason = "the value is clamped to be non-negative and the cast saturates"
     )]
-    history.push_back((value.max(0.0) * 1000.0).round() as u64);
+    history.push_back((value.max(0.0) * scale).round() as u64);
 }
 
 /// Everything the screen shows.
@@ -730,12 +751,13 @@ pub mod tests {
         assert_eq!(press(&mut view(1), "q"), Some(Request::Quit));
     }
 
-    /// History samples are kept in thousandths of the unit.
+    /// History samples are kept in steps of `1 / scale`.
     #[test]
-    fn history_keeps_thousandths() {
+    fn history_keeps_scaled_steps() {
         let mut history = VecDeque::new();
-        push_sample(&mut history, 1.234);
+        push_sample(&mut history, 1.234, 1000.0);
+        push_sample(&mut history, 0.000_457, 1e6);
 
-        assert_eq!(history, [1234]);
+        assert_eq!(history, [1234, 457]);
     }
 }
