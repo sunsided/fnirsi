@@ -157,6 +157,12 @@ devices:
       current: 0.2
   - name: motor
     address: 2                  # pinned by the front-panel device address only
+  - name: usb
+    serial: "0123456789CD"
+    model: DPS-150P
+    limits:
+      max_voltage: 5.25
+      max_current: 2.0
 ```
 
 Each entry needs a `serial`, an `address` (System settings, Device Address on the front

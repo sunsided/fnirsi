@@ -165,7 +165,7 @@ mod tests {
     fn example_file_is_valid() {
         let bench = Bench::parse(include_str!("../examples/workbench.nova")).expect("valid");
 
-        assert_eq!(bench.devices.len(), 2);
+        assert_eq!(bench.devices.len(), 3);
         assert_eq!(bench.devices[0].name, "logic");
         assert_eq!(bench.devices[0].serial.as_deref(), Some("0123456789AB"));
         assert_eq!(bench.devices[0].address, Some(1));
@@ -174,6 +174,7 @@ mod tests {
         assert_eq!(bench.devices[0].setpoints.current, Some(0.2));
         assert_eq!(bench.devices[1].limits.max_current, None);
         assert_eq!(bench.devices[1].setpoints, Setpoints::default());
+        assert_eq!(bench.devices[2].model.as_deref(), Some("DPS-150P"));
     }
 
     /// Parses a bench with the given device lines and returns the error text.
@@ -264,7 +265,7 @@ mod tests {
                 .entry("nope")
                 .expect_err("unknown")
                 .to_string()
-                .contains("logic, motor")
+                .contains("logic, motor, usb")
         );
     }
 }
