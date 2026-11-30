@@ -159,7 +159,8 @@ fn tui(cli: &Cli, args: &cli::TuiArgs, stop: &AtomicBool) -> Result<()> {
         None
     };
 
-    let outcome = tui::run(&hub, endpoint, stop);
+    let discover = select::takes_all(cli).then(|| policy(cli));
+    let outcome = tui::run(&hub, endpoint, discover, stop);
     #[cfg(feature = "mcp")]
     drop(http);
     hub.shutdown();

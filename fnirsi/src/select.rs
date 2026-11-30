@@ -415,6 +415,31 @@ fn from_bench_with(
     Ok(targets)
 }
 
+/// Tells whether the selection takes every attached supply, so that a supply attached
+/// later belongs to it too. A workbench file, a port or a serial number fix the set.
+#[cfg(feature = "tui")]
+#[must_use]
+pub fn takes_all(cli: &Cli) -> bool {
+    cli.bench.is_none() && cli.port.is_none() && cli.serial.is_none()
+}
+
+/// Selects the attached `ports` whose serial number is not among `known`.
+///
+/// A port without a serial number is skipped: it would be known by its port name only,
+/// and a device that re-enumerates under another name would show up twice.
+#[cfg(feature = "tui")]
+pub fn new_ports(ports: &[PortInfo], known: &[&str]) -> Vec<Target> {
+    ports
+        .iter()
+        .filter(|port| {
+            port.serial_number
+                .as_deref()
+                .is_some_and(|serial| !known.contains(&serial))
+        })
+        .map(from_port)
+        .collect()
+}
+
 /// Selects an attached port, named and pinned by its serial number where it has one.
 fn from_port(port: &PortInfo) -> Target {
     Target {
@@ -430,6 +455,25 @@ fn from_port(port: &PortInfo) -> Target {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only attached ports with a serial number not seen before are new.
+    #[cfg(feature = "tui")]
+    #[test]
+    fn new_ports_skip_known_and_unnamed_ports() {
+        let ports = [
+            port("/dev/ttyACM0", "AAA"),
+            port("/dev/ttyACM1", "BBB"),
+            PortInfo {
+                name: "/dev/ttyACM2".to_owned(),
+                serial_number: None,
+            },
+        ];
+        let new = new_ports(&ports, &["AAA"]);
+
+        assert_eq!(new.len(), 1);
+        assert_eq!(new[0].serial.as_deref(), Some("BBB"));
+        assert_eq!(new[0].port.as_deref(), Some("/dev/ttyACM1"));
+    }
 
     /// Builds an attached port.
     fn port(name: &str, serial: &str) -> PortInfo {

@@ -4,21 +4,28 @@
 //! devices. [`Session::execute`] queues them to the device workers of the [`Hub`], so
 //! the screen never waits on a device: a supply that stops answering does not freeze
 //! the keyboard, the emergency stop least of all.
+//!
+//! When the selection takes every attached supply, a supply plugged in while the UI runs
+//! gets its own tab. The ports are listed on a thread of their own, for the same reason.
 
 mod digits;
 mod draw;
 mod view;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::TryRecvError;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
 use std::time::{Duration, Instant};
+
+use fnirsi_psu::ControlPolicy;
+use fnirsi_psu::serial::{self, PortInfo};
 
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use self::view::{Panel, Request, View};
-use crate::Result;
 use crate::hub::{Device, Hub, Reply};
+use crate::{Result, select};
 
 /// How long to wait for a key before redrawing.
 const TICK: Duration = Duration::from_millis(100);
@@ -29,23 +36,29 @@ const MESSAGE_TIME: Duration = Duration::from_secs(4);
 /// Time between two samples of the history graphs.
 const SAMPLE: Duration = Duration::from_millis(250);
 
+/// How often the attached ports are listed to find new supplies.
+const SCAN: Duration = Duration::from_secs(2);
+
 /// Runs the UI until the operator quits or `stop` is set.
 ///
-/// The terminal is restored on every way out, including a panic. Leaving the UI does
-/// not switch any output.
+/// With `discover`, supplies attached later are added to the hub under the operator's
+/// limits it holds. The terminal is restored on every way out, including a panic.
+/// Leaving the UI does not switch any output.
 ///
 /// # Errors
 ///
 /// Fails if the terminal cannot be read from or drawn to.
-pub fn run(hub: &Hub, endpoint: Option<String>, stop: &AtomicBool) -> Result<()> {
-    let panels = hub
-        .devices()
-        .iter()
-        .map(|device| Panel::new(device.name.clone(), device.serial.clone(), device.policy))
-        .collect();
+pub fn run(
+    hub: &Hub,
+    endpoint: Option<String>,
+    discover: Option<ControlPolicy>,
+    stop: &AtomicBool,
+) -> Result<()> {
+    let panels = hub.devices().iter().map(|device| panel(device)).collect();
     let mut session = Session {
         hub,
         view: View::new(panels, endpoint),
+        discover: discover.map(|limits| (scan(), limits)),
         pending: Vec::new(),
         sample_at: Instant::now(),
         success_until: Instant::now(),
@@ -55,6 +68,33 @@ pub fn run(hub: &Hub, endpoint: Option<String>, stop: &AtomicBool) -> Result<()>
     ratatui::restore();
 
     result
+}
+
+/// Creates the panel of `device`.
+fn panel(device: &Device) -> Panel {
+    Panel::new(device.name.clone(), device.serial.clone(), device.policy)
+}
+
+/// Lists the attached ports every [`SCAN`] on a thread of its own.
+///
+/// The thread is not joined: it ends at its first send after the receiver is gone, and
+/// the process may exit before that.
+fn scan() -> Receiver<Vec<PortInfo>> {
+    let (found, ports) = mpsc::channel();
+    thread::spawn(move || {
+        loop {
+            // A failed listing is tried again at the next scan.
+            if let Ok(list) = serial::list_ports()
+                && found.send(list).is_err()
+            {
+                return;
+            }
+
+            thread::sleep(SCAN);
+        }
+    });
+
+    ports
 }
 
 /// Tells whether a key is Ctrl-C. Raw mode delivers it as a key instead of a signal.
@@ -68,6 +108,9 @@ struct Session<'a> {
     hub: &'a Hub,
     /// What the screen shows.
     view: View,
+    /// Listings of the attached ports, and the operator's limits for a supply found in
+    /// them. `None` if the selection is fixed.
+    discover: Option<(Receiver<Vec<PortInfo>>, ControlPolicy)>,
     /// Requests the workers have not answered yet, each with the text to show on success.
     pending: Vec<(String, Reply<()>)>,
     /// When the history graphs take their next sample.
@@ -117,6 +160,9 @@ impl Session<'_> {
             self.sample_at = Instant::now() + SAMPLE;
         }
 
+        self.attach_new();
+        self.add_panels();
+
         for (panel, device) in self.view.panels.iter_mut().zip(self.hub.devices()) {
             panel.update(device.status());
 
@@ -126,6 +172,40 @@ impl Session<'_> {
         }
 
         self.collect_replies();
+    }
+
+    /// Adds the supplies of the latest port listing that the hub does not have yet.
+    fn attach_new(&mut self) {
+        let Some((listings, limits)) = &self.discover else {
+            return;
+        };
+        let Some(ports) = listings.try_iter().last() else {
+            return;
+        };
+        let devices = self.hub.devices();
+        let known: Vec<&str> = devices
+            .iter()
+            .filter_map(|device| device.serial.as_deref())
+            .collect();
+        let mut added = Vec::new();
+
+        for target in select::new_ports(&ports, &known) {
+            let policy = target.policy(*limits);
+            added.push(target.name.clone());
+            self.hub.attach(target, policy);
+        }
+
+        if !added.is_empty() {
+            self.show(format!("attached {}", added.join(", ")));
+        }
+    }
+
+    /// Adds a panel for every device of the hub that has none yet. Devices are only ever
+    /// appended, so panel and device positions stay aligned.
+    fn add_panels(&mut self) {
+        for device in &self.hub.devices()[self.view.panels.len()..] {
+            self.view.panels.push(panel(device));
+        }
     }
 
     /// Moves answered requests from the pending list to the message line.
@@ -227,7 +307,7 @@ impl Session<'_> {
         + Send
         + 'static,
     ) {
-        let device: &Device = &self.hub.devices()[index];
+        let device = &self.hub.devices()[index];
         let reply = device.request(device.policy, operation);
         self.pending
             .push((format!("{}: {what}", device.name), reply));
@@ -249,6 +329,7 @@ mod tests {
         Session {
             hub,
             view: view(hub.devices().len()),
+            discover: None,
             pending: Vec::new(),
             sample_at: Instant::now(),
             success_until: Instant::now(),
@@ -369,6 +450,23 @@ mod tests {
         session.refresh();
 
         assert_eq!(session.view.panels[0].voltage_history.len(), 1);
+    }
+
+    /// A device attached to the hub while the UI runs gets a panel at the next refresh.
+    #[test]
+    fn refresh_adds_a_panel_for_an_attached_device() {
+        let hub = hub();
+        let mut session = session(&hub);
+        let bench = crate::bench::Bench::parse("devices:\n  - name: c\n    serial: \"sim:c\"\n")
+            .expect("valid bench");
+        let target = select::from_bench(&bench, None, &[])
+            .expect("resolves")
+            .remove(0);
+        hub.attach(target, ControlPolicy::default());
+        session.refresh();
+
+        assert_eq!(session.view.panels.len(), 3);
+        assert_eq!(session.view.panels[2].name, "c");
     }
 
     /// A refresh takes over what the workers published.

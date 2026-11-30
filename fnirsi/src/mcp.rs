@@ -282,7 +282,7 @@ impl Server {
         let server = self.clone();
         let outcome = tokio::task::spawn_blocking(move || {
             let device = server.hub.find(device.as_deref())?;
-            let mut value = hub::wait(&device.request(server.policy(device), operation))?;
+            let mut value = hub::wait(&device.request(server.policy(&device), operation))?;
 
             if let Some(object) = value.as_object_mut() {
                 object.insert("name".to_owned(), json!(device.name));

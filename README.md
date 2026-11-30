@@ -192,6 +192,11 @@ the panel, so give every supply on the bench its own.
 `fnirsi tui` shows one tab per device with large voltage, current and power readouts,
 setpoints, supply data, protection thresholds, presets and a history graph. The layout
 is in the style of a bench supply front panel; it is not a copy of the device screen.
+The panel title shows the device name, its front-panel address (`#N`) and its model.
+
+Without `--bench`, `--port` or `--serial`, the UI takes every attached supply, and a
+supply plugged in while it runs gets a tab of its own; under `--mcp` it is offered to
+MCP clients too. Only ports that report a USB serial number are added this way.
 
 | Key | Action |
 | --- | --- |
