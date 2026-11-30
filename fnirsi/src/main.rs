@@ -23,7 +23,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use clap::Parser;
+use clap::Parser as _;
 use fnirsi_psu::serial;
 use fnirsi_psu::{ControlPolicy, Psu, Transport};
 
@@ -42,7 +42,9 @@ type Link = Box<dyn Transport + Send>;
 
 /// Parses the command line, runs the command and reports a failure on stderr.
 fn main() -> ExitCode {
-    let cli = Cli::parse().with_environment(|name| std::env::var(name).ok());
+    let cli = Cli::try_parse()
+        .unwrap_or_else(|error| Cli::suggest_psu(error).exit())
+        .with_environment(|name| std::env::var(name).ok());
 
     match run(&cli) {
         Ok(()) => ExitCode::SUCCESS,

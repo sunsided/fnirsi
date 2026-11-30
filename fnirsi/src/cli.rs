@@ -4,7 +4,8 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::error::{ContextKind, ContextValue, ErrorKind};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
 /// Control FNIRSI IPS3608 and DPS-150 programmable power supplies.
 #[derive(Debug, Parser)]
@@ -52,6 +53,25 @@ pub struct Cli {
 }
 
 impl Cli {
+    /// Points a power supply command given at the top level to its place under `psu`.
+    ///
+    /// Clap suggests only subcommands of the same level, so `fnirsi status` would
+    /// otherwise get no tip at all.
+    #[must_use]
+    pub fn suggest_psu(mut error: clap::Error) -> clap::Error {
+        if error.kind() == ErrorKind::InvalidSubcommand
+            && let Some(ContextValue::String(name)) = error.get(ContextKind::InvalidSubcommand)
+            && Self::command()
+                .find_subcommand("psu")
+                .is_some_and(|psu| psu.find_subcommand(name).is_some())
+        {
+            let suggestion = ContextValue::String(format!("psu {name}"));
+            error.insert(ContextKind::SuggestedSubcommand, suggestion);
+        }
+
+        error
+    }
+
     /// Fills the device selection from the environment if the command line has none.
     ///
     /// `FNIRSI_BENCH` is used before `FNIRSI_PORT`. A selection on the command line
@@ -332,6 +352,18 @@ mod tests {
         let cli =
             Cli::try_parse_from(["fnirsi", "--max-current", "0.5", "psu", "status"]).expect("ok");
         assert_eq!(cli.max_current, Some(0.5));
+    }
+
+    /// A power supply command at the top level is pointed to `psu`.
+    #[test]
+    fn top_level_psu_command_suggests_psu() {
+        let error = Cli::try_parse_from(["fnirsi", "status"]).expect_err("moved");
+        let error = Cli::suggest_psu(error);
+
+        assert!(error.to_string().contains("'psu status'"), "{error}");
+
+        let error = Cli::try_parse_from(["fnirsi", "nonsense"]).expect_err("unknown");
+        assert!(!Cli::suggest_psu(error).to_string().contains("psu"));
     }
 
     /// `psu set` needs at least one setpoint.
