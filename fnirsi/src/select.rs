@@ -629,12 +629,12 @@ mod tests {
     /// `--port` selects exactly that port, and one device is one device.
     #[test]
     fn port_selects_one_device() {
-        let targets = all(&cli(&["fnirsi", "--port", "sim", "status"])).expect("selects");
+        let targets = all(&cli(&["fnirsi", "--port", "sim", "psu", "status"])).expect("selects");
 
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0].port.as_deref(), Some("sim"));
         assert_eq!(
-            one(&cli(&["fnirsi", "--port", "sim", "status"]))
+            one(&cli(&["fnirsi", "--port", "sim", "psu", "status"]))
                 .expect("one")
                 .name,
             "sim"
@@ -651,7 +651,7 @@ mod tests {
         )
         .expect("temp file is written");
         let bench = path.to_str().expect("UTF-8 temp path");
-        let result = one(&cli(&["fnirsi", "--bench", bench, "status"]));
+        let result = one(&cli(&["fnirsi", "--bench", bench, "psu", "status"]));
         std::fs::remove_file(&path).expect("temp file is removed");
 
         assert!(
@@ -666,7 +666,8 @@ mod tests {
     #[test]
     fn serial_selects_by_serial() {
         let ports = [port("/dev/ttyACM0", "A1")];
-        let targets = select(&cli(&["fnirsi", "--serial", "A1", "status"]), &ports).expect("ok");
+        let targets =
+            select(&cli(&["fnirsi", "--serial", "A1", "psu", "status"]), &ports).expect("ok");
 
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0].port.as_deref(), Some("/dev/ttyACM0"));

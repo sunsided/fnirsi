@@ -74,10 +74,10 @@ Observed on the IPS3608:
   measured input separately and show that instead (about 45 to 46 V on the tested unit).
 - OVP and OTP trips latch: waiting, switching off or restoring the threshold does not
   clear them. OTP trips even with the output off. LVP is not enforced by firmware V1.3:
-  its threshold is stored and reported, but never compared; `fnirsi protect --lvp` says so.
+  its threshold is stored and reported, but never compared; `fnirsi psu protect --lvp` says so.
 - Each of the six presets (M1 to M6) has its own protection thresholds. The snapshot shows
-  those of the active preset, `fnirsi protect` changes only those, and which preset is
-  active is not reported. Storing a preset (`fnirsi preset set`) makes that preset the
+  those of the active preset, `fnirsi psu protect` changes only those, and which preset is
+  active is not reported. Storing a preset (`fnirsi psu preset set`) makes that preset the
   active one for protection, so the tools refuse it while the output is on.
 - The fan switches on at 35 °C and off below 30 °C, at full speed.
 - The display style (light or dark) cannot be read or set over serial.
@@ -89,29 +89,30 @@ The firmware analysis behind several of these points is in
 ## Usage
 
 ```text
-fnirsi devices                          list candidate serial ports
-fnirsi info                             model, versions, limits
-fnirsi status [--json]                  setpoints, measurements, protection
-fnirsi set --voltage 3.3 --current 0.2  change setpoints
-fnirsi output on|off                    switch the output
-fnirsi protect --ocp 0.5                change protection thresholds
-fnirsi preset list | set 1 -v 5 -c 1    presets M1..M6
-fnirsi brightness 10                    display brightness
-fnirsi volume 4                         beeper volume (0 is silent)
-fnirsi clear                            clear a tripped protection (pulses the output at 0 V)
-fnirsi watch [--interval 0.5] [--json]  measurements until Ctrl-C
-fnirsi sniff [--record FILE]            log raw frames (reads only)
-fnirsi off                              switch every selected output off
-fnirsi bench check | apply              check or apply a workbench file
-fnirsi tui [--mcp 127.0.0.1:8808]       terminal UI for all selected devices
-fnirsi mcp [--listen 127.0.0.1:8808]    MCP server on stdio or HTTP
+fnirsi devices                              list candidate serial ports
+fnirsi psu info                             model, versions, limits
+fnirsi psu status [--json]                  setpoints, measurements, protection
+fnirsi psu set --voltage 3.3 --current 0.2  change setpoints
+fnirsi psu output on|off                    switch the output
+fnirsi psu protect --ocp 0.5                change protection thresholds
+fnirsi psu preset list | set 1 -v 5 -c 1    presets M1..M6
+fnirsi psu brightness 10                    display brightness
+fnirsi psu volume 4                         beeper volume (0 is silent)
+fnirsi psu clear                            clear a tripped protection (pulses the output at 0 V)
+fnirsi psu watch [--interval 0.5] [--json]  measurements until Ctrl-C
+fnirsi psu sniff [--record FILE]            log raw frames (reads only)
+fnirsi psu off                              switch every selected output off
+fnirsi bench check | apply                  check or apply a workbench file
+fnirsi tui [--mcp 127.0.0.1:8808]           terminal UI for all selected devices
+fnirsi mcp [--listen 127.0.0.1:8808]        MCP server on stdio or HTTP
+fnirsi completions bash                     shell completion script (bash, zsh, fish, ...)
 ```
 
 ### Selecting devices
 
 | Option | Selects |
 | --- | --- |
-| none | the attached candidate; `tui`, `mcp` and `off` take all of them |
+| none | the attached candidate; `tui`, `mcp` and `psu off` take all of them |
 | `--port /dev/ttyACM0` (`FNIRSI_PORT`) | the device on that port; `sim` is a simulated IPS3608 |
 | `--serial 0123456789AB` | the device with that USB serial number, on whatever port |
 | `--bench FILE` (`FNIRSI_BENCH`) | the devices of a workbench file |
@@ -121,7 +122,7 @@ An option on the command line wins over the environment variables, and `FNIRSI_B
 over `FNIRSI_PORT`.
 
 `fnirsi devices` prints port and serial number of every candidate. A command for one
-device (`status`, `set`, ...) refuses to guess between several.
+device (`psu status`, `psu set`, ...) refuses to guess between several.
 
 A serial number is matched exactly. A pinned device that is not attached is an error;
 no other device is taken in its place. Two ports that report the same serial number
@@ -232,13 +233,13 @@ rule also matches other devices built on it.
   clamped.
 - `--max-voltage`, `--max-current` and `--max-power` add operator limits on top of the
   device limits.
-- `output off` is never refused. `fnirsi off` and the UI's all-off send the off frame
+- `output off` is never refused. `fnirsi psu off` and the UI's all-off send the off frame
   to every device before waiting on any, do not read the model first, and report each
   device that did not confirm.
 - A serial port has one owner. While `fnirsi tui` or `fnirsi mcp` runs, a second
-  `fnirsi off` cannot open the same port and fails for that device: use the all-off of
+  `fnirsi psu off` cannot open the same port and fails for that device: use the all-off of
   the running program (`Space`, or the `psu_all_off` tool).
-- `output on` is refused while a protection has tripped. `fnirsi clear` (or `r` in the
+- `output on` is refused while a protection has tripped. `fnirsi psu clear` (or `r` in the
   terminal UI) clears the trip and leaves the output off. It sets 0 V / 0 A, switches the
   output on and off again (that switch is what clears the latch), and restores the
   setpoints. The output is only switched once the setpoints read back as exactly zero, and

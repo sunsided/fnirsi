@@ -23,11 +23,11 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use clap::Parser;
+use clap::{CommandFactory as _, Parser as _};
 use fnirsi_psu::serial;
 use fnirsi_psu::{ControlPolicy, Psu, Transport};
 
-use crate::cli::{BenchCommand, Cli, Command};
+use crate::cli::{BenchCommand, Cli, Command, PsuCommand};
 #[cfg(any(feature = "tui", feature = "mcp"))]
 use crate::hub::Hub;
 
@@ -42,7 +42,9 @@ type Link = Box<dyn Transport + Send>;
 
 /// Parses the command line, runs the command and reports a failure on stderr.
 fn main() -> ExitCode {
-    let cli = Cli::parse().with_environment(|name| std::env::var(name).ok());
+    let cli = Cli::try_parse()
+        .unwrap_or_else(|error| Cli::suggest_psu(error).exit())
+        .with_environment(|name| std::env::var(name).ok());
 
     match run(&cli) {
         Ok(()) => ExitCode::SUCCESS,
@@ -55,25 +57,18 @@ fn main() -> ExitCode {
 
 /// Dispatches to the subcommand.
 fn run(cli: &Cli) -> Result<()> {
-    let json = cli.json;
     // Installed for every command, so that Ctrl-C never skips closing the session.
     let stop = stop_flag()?;
 
     match &cli.command {
         Command::Devices => devices(),
-        Command::Off => commands::off(&select::all(cli)?, json),
+        Command::Completions { shell } => {
+            clap_complete::generate(*shell, &mut Cli::command(), "fnirsi", &mut io::stdout());
+
+            Ok(())
+        }
+        Command::Psu(command) => psu(cli, command, &stop),
         Command::Bench(command) => bench(cli, *command),
-        Command::Sniff(args) => sniff::run(select::one(cli)?.open()?, args, &stop),
-        Command::Info => commands::info(&connect(cli)?, json),
-        Command::Status => commands::status(&mut connect(cli)?, json),
-        Command::Watch { interval } => commands::watch(&mut connect(cli)?, json, *interval, &stop),
-        Command::Set(args) => commands::set(&mut connect(cli)?, json, args),
-        Command::Output { state } => commands::output(&mut connect(cli)?, json, *state),
-        Command::Protect(args) => commands::protect(&mut connect(cli)?, json, args),
-        Command::Preset(command) => commands::preset(&mut connect(cli)?, json, command),
-        Command::Brightness { value } => commands::brightness(&mut connect(cli)?, json, *value),
-        Command::Volume { value } => commands::volume(&mut connect(cli)?, json, *value),
-        Command::Clear => commands::clear(&mut connect(cli)?, json),
         #[cfg(feature = "tui")]
         Command::Tui(args) => tui(cli, args, &stop),
         #[cfg(feature = "mcp")]
@@ -88,6 +83,28 @@ fn run(cli: &Cli) -> Result<()> {
 
             outcome
         }
+    }
+}
+
+/// Runs a `psu` subcommand.
+fn psu(cli: &Cli, command: &PsuCommand, stop: &AtomicBool) -> Result<()> {
+    let json = cli.json;
+
+    match command {
+        PsuCommand::Off => commands::off(&select::all(cli)?, json),
+        PsuCommand::Sniff(args) => sniff::run(select::one(cli)?.open()?, args, stop),
+        PsuCommand::Info => commands::info(&connect(cli)?, json),
+        PsuCommand::Status => commands::status(&mut connect(cli)?, json),
+        PsuCommand::Watch { interval } => {
+            commands::watch(&mut connect(cli)?, json, *interval, stop)
+        }
+        PsuCommand::Set(args) => commands::set(&mut connect(cli)?, json, args),
+        PsuCommand::Output { state } => commands::output(&mut connect(cli)?, json, *state),
+        PsuCommand::Protect(args) => commands::protect(&mut connect(cli)?, json, args),
+        PsuCommand::Preset(command) => commands::preset(&mut connect(cli)?, json, command),
+        PsuCommand::Brightness { value } => commands::brightness(&mut connect(cli)?, json, *value),
+        PsuCommand::Volume { value } => commands::volume(&mut connect(cli)?, json, *value),
+        PsuCommand::Clear => commands::clear(&mut connect(cli)?, json),
     }
 }
 

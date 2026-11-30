@@ -5,7 +5,7 @@ use fnirsi_psu::{Model, ProtectionState};
 
 use crate::assert_close;
 
-/// Everything an IPS3608 (hardware V1.1, firmware V1.3) sent during one `fnirsi sniff`:
+/// Everything an IPS3608 (hardware V1.1, firmware V1.3) sent during one `fnirsi psu sniff`:
 /// identity, snapshot, single registers and pushed telemetry. Output off, no load.
 const IPS3608_CAPTURE: &[u8] = include_bytes!("../fixtures/ips3608-hw1.1-fw1.3/capture.bin");
 
