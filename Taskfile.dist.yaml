@@ -35,6 +35,12 @@ tasks:
       - cargo build --workspace --all-targets --all-features {{.CLI_ARGS}}
       - task: fuzz:build
 
+  tui:
+    desc: "Start the terminal UI for all attached supplies (flags after --: task tui -- --bench FILE)"
+    interactive: true
+    cmds:
+      - cargo run --release -p fnirsi -- tui {{.CLI_ARGS}}
+
   test:
     desc: Run tests (nextest if installed, cargo test otherwise), then doctests
     cmds:
