@@ -17,6 +17,9 @@ use crate::transport::Transport;
 /// Most events kept while nobody calls [`Psu::poll`]. Older ones are dropped.
 const EVENT_LIMIT: usize = 256;
 
+/// Pause between two state reads while a clear pulse waits for the trip to release.
+const RELEASE_POLL: Duration = Duration::from_millis(50);
+
 /// How a connection behaves: what it may do and how patient it is.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Config {
@@ -296,7 +299,9 @@ impl<T: Transport> Psu<T> {
     ///
     /// The output is never switched on unless the read-back shows exactly 0 V and 0 A. It
     /// stays on until the trip reads released, at most [`Timing::release_wait`]: a
-    /// DPS-150P keeps the trip latched if the output goes off within about 100 ms.
+    /// DPS-150P keeps the trip latched if the output goes off within about 100 ms. The
+    /// state reads of that wait update the cached state and can queue events, such as the
+    /// protection returning to normal, like any other [`Psu::state`] call.
     /// The saved setpoints are written back only once the output reads off, and without
     /// the operator policy, because they are the device's own values. If the output does
     /// not read off, the setpoints stay at 0 V. Does nothing if no protection has
@@ -361,28 +366,27 @@ impl<T: Transport> Psu<T> {
         require_zero(Parameter::Voltage, zeroed.set_voltage)?;
         require_zero(Parameter::Current, zeroed.set_current)?;
 
+        // Wait even if the on write reported an error: the frame may have arrived, and an
+        // output switched off too soon leaves the trip latched. At 0 V / 0 A waiting is
+        // harmless, and a broken link ends the wait at the first failed read.
         let on = self.session.write_u8(Register::Output.into(), 1);
-
-        if on.is_ok() {
-            self.wait_for_release();
-        }
-
+        self.wait_for_release();
         let off = self.session.write_u8(Register::Output.into(), 0);
         on?;
 
         off
     }
 
-    /// Reads the state until no protection is reported or [`Timing::release_wait`] has
-    /// passed. Reads at least once; a failed read ends the wait, since the output must
-    /// go off either way.
+    /// Reads the state every [`RELEASE_POLL`] until no protection is reported or
+    /// [`Timing::release_wait`] has passed. Reads at least once; a failed read ends the
+    /// wait, since the output must go off either way.
     fn wait_for_release(&mut self) {
         let deadline = Instant::now() + self.session.timing().release_wait;
 
         loop {
             match self.state() {
                 Ok(state) if state.protection_state == ProtectionState::Normal => return,
-                Ok(_) if Instant::now() < deadline => {}
+                Ok(_) if Instant::now() < deadline => std::thread::sleep(RELEASE_POLL),
                 _ => return,
             }
         }
