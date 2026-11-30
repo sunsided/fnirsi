@@ -194,9 +194,13 @@ impl Panel {
             .map_or(1e-3, |(info, _)| info.model.current_resolution())
     }
 
-    /// Appends the current measurements to the history. Does nothing while offline.
+    /// Appends the current measurements to the history. Does nothing while offline or
+    /// while the model is unknown, so the current history never mixes two resolutions.
+    ///
+    /// The worker publishes the identity together with the first online status, so the
+    /// second condition only guards that order.
     pub fn sample(&mut self) {
-        if !self.is_online() {
+        if !self.is_online() || self.status.identity.is_none() {
             return;
         }
 
@@ -749,6 +753,16 @@ pub mod tests {
     #[test]
     fn q_quits() {
         assert_eq!(press(&mut view(1), "q"), Some(Request::Quit));
+    }
+
+    /// Without an identity the current resolution is unknown, so nothing is sampled.
+    #[test]
+    fn history_waits_for_the_identity() {
+        let mut view = view(1);
+        view.panels[0].status.identity = None;
+        view.panels[0].sample();
+
+        assert!(view.panels[0].current_history.is_empty());
     }
 
     /// History samples are kept in steps of `1 / scale`.
