@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.7](https://github.com/sunsided/fnirsi/compare/fnirsi-v0.1.6...fnirsi-v0.1.7) - 2026-11-30
+
+### Added
+
+- Add supplies plugged in while the TUI runs
+- Add a DPS-150P to the example workbench
+
+### Changed
+
+- Pick up hot-plugged supplies and show µA on the DPS-150P in the TUI ([#32](https://github.com/sunsided/fnirsi/pull/32))
+- Record the IPS3608 load findings
+- Record the DPS-150P load and link findings
+- Hold the clear pulse until the trip releases
+- Sample the TUI history only once the model is known
+- Record the DPS-150P findings and invite other devices
+- Show microamperes on the DPS-150P in the TUI
+- Show the device address in the TUI panel title
+
 ## [0.1.6](https://github.com/sunsided/fnirsi/compare/fnirsi-v0.1.5...fnirsi-v0.1.6) - 2026-11-30
 
 ### Changed

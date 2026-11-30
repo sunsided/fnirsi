@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/sunsided/fnirsi/compare/fnirsi-psu-v0.2.4...fnirsi-psu-v0.3.0) - 2026-11-30
+
+### Added
+
+- Add a DPS-150P capture as a test fixture
+
+### Changed
+
+- Pick up hot-plugged supplies and show µA on the DPS-150P in the TUI ([#32](https://github.com/sunsided/fnirsi/pull/32))
+- Wait for the release even if the on write fails
+- Record the DPS-150P load and link findings
+- Hold the clear pulse until the trip releases
+- Record the DPS-150P findings and invite other devices
+- Show microamperes on the DPS-150P in the TUI
+
 ## [0.2.4](https://github.com/sunsided/fnirsi/compare/fnirsi-psu-v0.2.3...fnirsi-psu-v0.2.4) - 2026-11-30
 
 ### Changed
