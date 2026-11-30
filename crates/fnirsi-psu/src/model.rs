@@ -116,7 +116,8 @@ impl Model {
     /// The round trip loses one step for every level except 7 and 14: writing 10 stores
     /// 71 % and reads back as 9. Measured for all 14 levels; see issue #5.
     ///
-    /// Other models report what was written. That is unverified on real hardware.
+    /// Other models report what was written. Measured for all 16 levels (0 to 15) on a
+    /// DPS-150P (hardware V1.0, firmware V1.6); the DPS-150 is unverified.
     #[must_use]
     pub fn reported_brightness(&self, value: u8) -> u8 {
         self.reported_level(value)
@@ -126,7 +127,7 @@ impl Model {
     ///
     /// The IPS3608 stores volume as a percentage exactly like brightness, so the same
     /// round trip applies ([`Model::reported_brightness`]). Other models report what was
-    /// written, which is unverified on real hardware.
+    /// written, measured for all 16 levels on a DPS-150P (hardware V1.0, firmware V1.6).
     #[must_use]
     pub fn reported_volume(&self, value: u8) -> u8 {
         self.reported_level(value)

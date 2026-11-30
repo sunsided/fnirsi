@@ -509,6 +509,10 @@ impl<T: Transport> Psu<T> {
     ///   active they read past the preset table into the settings bytes instead: key event,
     ///   volume, brightness and language.
     ///
+    /// On a DPS-150P (hardware V1.0, firmware V1.6) the reads of
+    /// [`Register::OverVoltage`] to [`Register::OverTemperature`] agree with the snapshot.
+    /// That does not rule the off-by-one out: its thresholds may not be kept per preset.
+    ///
     /// Never use a single read as an authoritative setting or safety limit; the snapshot is
     /// the reference. The firmware analysis behind this is in
     /// [`docs/ips3608-firmware.md`](https://github.com/sunsided/fnirsi/blob/main/docs/ips3608-firmware.md).

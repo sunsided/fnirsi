@@ -143,6 +143,20 @@ passes.
   still start the fan sooner only by heating the sensor.
 - V1.9 uses the same 35 / 30 °C thresholds.
 
+## Comparison with a DPS-150P
+
+Checked on a DPS-150P, hardware V1.0, firmware V1.6, with reads only except for brightness
+and volume:
+
+- Single reads of `0xD1`–`0xD4` agree with the snapshot (30 V, 5.1 A, 150 W, 80 °C), while
+  the IPS3608 next to it read OVP 30 V against 33 V in its snapshot. This does not prove the
+  DPS-150P free of the off-by-one: if its thresholds are global rather than kept per preset,
+  there is no neighbouring preset to read.
+- Brightness and volume are stored as levels: all 16 values (0 to 15) read back as written,
+  without the percentage round trip.
+- The measured current in `0xC3` arrives at full `f32` precision, with sub-milliampere
+  digits (about 0.1 µA of noise with the output off).
+
 ## Open
 
 - Whether the off-by-one in `0xD1`–`0xD4` reads ever showed up in the vendor's own PC

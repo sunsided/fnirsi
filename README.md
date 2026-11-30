@@ -20,8 +20,10 @@ Unofficial: not affiliated with or endorsed by FNIRSI. See [Disclaimer](#disclai
 | [`fnirsi-psu`](https://github.com/sunsided/fnirsi/tree/main/crates/fnirsi-psu) | [![crates.io](https://img.shields.io/crates/v/fnirsi-psu.svg)](https://crates.io/crates/fnirsi-psu) | Device API: serial transport, detection, checked writes with read-back, simulator |
 | [`fnirsi`](https://github.com/sunsided/fnirsi/tree/main/fnirsi) | [![crates.io](https://img.shields.io/crates/v/fnirsi.svg)](https://crates.io/crates/fnirsi) | One binary with a command line, a terminal UI and an MCP server |
 
-FNIRSI devices of other families (for example the FNB USB testers) use different
-protocols and are not covered.
+Other FNIRSI devices are welcome. A supply that speaks this protocol needs a model entry
+and its quirks; other device families (for example the FNB USB testers) use different
+protocols and would get a crate and a subcommand of their own. See
+[Adding a device](https://github.com/sunsided/fnirsi/blob/main/CONTRIBUTING.md#adding-a-device).
 
 <!-- START doctoc generated TOC please keep comment here to allow auto update -->
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
@@ -44,10 +46,11 @@ protocols and are not covered.
 
 | | IPS3608 (hardware V1.1, firmware V1.3) | DPS-150 / DPS-150P |
 |---|---|---|
-| Frame format, checksum, session | verified on hardware | from third-party documentation |
-| Identity and 139-byte snapshot | verified on hardware | from third-party documentation |
+| Frame format, checksum, session | verified on hardware | verified on a DPS-150P (hardware V1.0, firmware V1.6) |
+| Identity and 139-byte snapshot | verified on hardware | verified on a DPS-150P |
 | Setpoints, output on/off | verified on hardware, no load | not verified |
-| Protection thresholds, presets, brightness, volume | verified on hardware | not verified |
+| Brightness, volume | verified on hardware | verified on a DPS-150P |
+| Protection thresholds, presets | verified on hardware | read on a DPS-150P; writes not verified |
 | Protection trips without load (OVP, OTP), clearing | verified on hardware | not verified |
 | Behaviour under load (OCP, OPP, CC) | not verified | not verified |
 
@@ -59,7 +62,8 @@ The protocol facts come from the hardware-verified notes of
 [brandonjank/ips3608-control](https://github.com/brandonjank/ips3608-control) (IPS3608,
 hardware V1.1, firmware V1.3). No code was taken from either. The IPS3608 column was then
 checked against a real unit; a recording of it is a test fixture in
-`crates/fnirsi-psu/tests/fixtures`. DPS-150 support is tested against a simulator only.
+`crates/fnirsi-psu/tests/fixtures`. A DPS-150P has been read and its brightness and volume
+written; everything else on the DPS-150 line is tested against a simulator only.
 
 Observed on the IPS3608:
 
@@ -82,6 +86,17 @@ Observed on the IPS3608:
 - The fan switches on at 35 °C and off below 30 °C, at full speed.
 - The display style (light or dark) cannot be read or set over serial.
 - It ships with an over-power threshold of 295.2 W but reports an upper bound of 288 W.
+
+Observed on the DPS-150P (hardware V1.0, firmware V1.6):
+
+- Brightness and volume are stored as levels: all 16 values (0 to 15) read back exactly as
+  written.
+- Single reads of the protection thresholds (`0xD1`–`0xD4`) agree with the snapshot. This
+  does not prove the IPS3608's off-by-one absent: the thresholds may be global rather than
+  kept per preset. The device API reads the snapshot either way.
+- The measured current arrives with sub-milliampere digits. The terminal UI shows it in
+  µA and mA on the DPS-150P; on the other models those digits are noise and it shows
+  amperes to 1 mA.
 
 The firmware analysis behind several of these points is in
 [`docs/ips3608-firmware.md`](https://github.com/sunsided/fnirsi/blob/main/docs/ips3608-firmware.md).
