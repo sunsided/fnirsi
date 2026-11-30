@@ -23,7 +23,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use clap::Parser as _;
+use clap::{CommandFactory as _, Parser as _};
 use fnirsi_psu::serial;
 use fnirsi_psu::{ControlPolicy, Psu, Transport};
 
@@ -62,6 +62,11 @@ fn run(cli: &Cli) -> Result<()> {
 
     match &cli.command {
         Command::Devices => devices(),
+        Command::Completions { shell } => {
+            clap_complete::generate(*shell, &mut Cli::command(), "fnirsi", &mut io::stdout());
+
+            Ok(())
+        }
         Command::Psu(command) => psu(cli, command, &stop),
         Command::Bench(command) => bench(cli, *command),
         #[cfg(feature = "tui")]

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
+use clap_complete::Shell;
 
 /// Control FNIRSI IPS3608 and DPS-150 programmable power supplies.
 #[derive(Debug, Parser)]
@@ -110,6 +111,11 @@ pub enum Command {
     /// server allows at most 5.5 V, 0.5 A and 2.5 W.
     #[cfg(feature = "mcp")]
     Mcp(McpArgs),
+    /// Print a shell completion script, for example `fnirsi completions bash`.
+    Completions {
+        /// The shell to complete for.
+        shell: Shell,
+    },
 }
 
 /// The `psu` subcommands.

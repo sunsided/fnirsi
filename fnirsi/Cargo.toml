@@ -21,6 +21,7 @@ mcp = ["dep:rmcp", "dep:tokio", "dep:axum"]
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive", "env"] }
+clap_complete = "4.6.12"
 ctrlc = { version = "3.5.3", features = ["termination"] }
 fnirsi-psu.workspace = true
 ratatui = { version = "0.30.2", optional = true }

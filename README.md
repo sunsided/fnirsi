@@ -105,6 +105,7 @@ fnirsi psu off                              switch every selected output off
 fnirsi bench check | apply                  check or apply a workbench file
 fnirsi tui [--mcp 127.0.0.1:8808]           terminal UI for all selected devices
 fnirsi mcp [--listen 127.0.0.1:8808]        MCP server on stdio or HTTP
+fnirsi completions bash                     shell completion script (bash, zsh, fish, ...)
 ```
 
 ### Selecting devices
