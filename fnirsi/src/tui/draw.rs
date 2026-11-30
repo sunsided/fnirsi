@@ -15,7 +15,6 @@
 //! ```
 
 use std::collections::VecDeque;
-use std::fmt::Write as _;
 
 use fnirsi_psu::{ControlPolicy, Mode, ProtectionState, Snapshot};
 use ratatui::Frame;
@@ -321,24 +320,33 @@ fn draw_tabs(frame: &mut Frame<'_>, area: Rect, view: &View) {
 }
 
 /// Builds the block title of the readout from the device identity.
-fn identity(panel: &Panel) -> String {
-    let mut title = format!(" {}", panel.name);
+///
+/// Name, device address and model stand out from the frame; the rest is dimmed.
+fn identity(panel: &Panel) -> Line<'static> {
+    let strong = Style::new().fg(Color::Reset).add_modifier(Modifier::BOLD);
+    let dim = Style::new().fg(DIM);
+    let mut spans = vec![Span::styled(format!(" {}", panel.name), strong)];
+
+    if let Some(state) = &panel.status.state {
+        spans.push(Span::styled(format!(" #{}", state.address), strong));
+    }
 
     if let Some((info, _)) = &panel.status.identity {
-        let _ = write!(
-            title,
-            " · {} · HW {} · FW {}",
-            info.model, info.hardware, info.firmware
-        );
+        spans.push(Span::styled(" · ", dim));
+        spans.push(Span::styled(info.model.to_string(), strong));
+        spans.push(Span::styled(
+            format!(" · HW {} · FW {}", info.hardware, info.firmware),
+            dim,
+        ));
     }
 
     if let Some(serial) = &panel.serial {
-        let _ = write!(title, " · SN {serial}");
+        spans.push(Span::styled(format!(" · SN {serial}"), dim));
     }
 
-    title.push(' ');
+    spans.push(Span::raw(" "));
 
-    title
+    Line::from(spans)
 }
 
 /// Draws the large voltage, current and power readouts with their status badges.
