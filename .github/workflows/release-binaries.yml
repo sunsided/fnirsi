@@ -65,10 +65,10 @@ jobs:
         if: runner.os == 'Linux' && !matrix.cross
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libudev-dev pkg-config
       - if: matrix.cross
-        uses: taiki-e/setup-cross-toolchain-action@0375eb1d01bea430aa3202965839a7092960a23b # v1.43.1
+        uses: taiki-e/setup-cross-toolchain-action@badc3f6f9c8610857f621ec458a1507c54bf4484 # v1.44.1
         with:
           target: ${{ matrix.target }}
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-auditable
       - name: Build (cargo auditable embeds the dependency tree)

@@ -29,7 +29,7 @@ jobs:
           components: clippy
       - name: Install libudev (serialport enumerates USB ports through it)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libudev-dev pkg-config
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-nextest
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
