@@ -1,0 +1,7 @@
+# zizmor configuration, picked up from .github/ by both zizmor jobs.
+rules:
+  # dtolnay/rust-toolchain is pinned to a commit of its master branch with a `# master` comment.
+  # The branch moves on, so the comment never matches the pin; Dependabot keeps tag comments
+  # of the other actions in step.
+  ref-version-mismatch:
+    disable: true
