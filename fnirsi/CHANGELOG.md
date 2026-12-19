@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.8](https://github.com/sunsided/fnirsi/compare/fnirsi-v0.1.7...fnirsi-v0.1.8) - 2026-12-19
+
+### Changed
+
+- update Cargo.lock dependencies
+
 ## [0.1.7](https://github.com/sunsided/fnirsi/compare/fnirsi-v0.1.6...fnirsi-v0.1.7) - 2026-11-30
 
 ### Added
