@@ -1403,9 +1403,9 @@ dependencies = [
 
 [[package]]
 name = "novafile"
-version = "0.8.1"
+version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c90706d334d7e5f7155a8719d8ab1a610db3221bcdb7650f6511ddd01e1c5aa"
+checksum = "82ca8fffc35f5b3c89d4509a97c446d0415defe4efe6eb0e2f3d1abe6bb51e0d"
 dependencies = [
  "novafile-schema",
  "novafile-serde",
@@ -1415,9 +1415,9 @@ dependencies = [
 
 [[package]]
 name = "novafile-schema"
-version = "0.8.1"
+version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65f930d40bfe1c66abae901ba60436816d20ffffe2ab14726ec420a8d27f40c1"
+checksum = "a46c5c66bdec0bb159e4d72c825b6987ec842d3bfc2d1fb96ee832ed60523653"
 dependencies = [
  "base64 0.23.1",
  "novafile-text",
@@ -1429,9 +1429,9 @@ dependencies = [
 
 [[package]]
 name = "novafile-serde"
-version = "0.8.1"
+version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce4b15bdb36e8beae2783b61ef9b865c6421b1c3f3d55aa02e94fb2ed9ad7713"
+checksum = "a30cc3bcd26989f72872e6af2042545a187de63cf2c0a9bf2c956798c34eed1e"
 dependencies = [
  "novafile-schema",
  "novafile-text",
@@ -1441,9 +1441,9 @@ dependencies = [
 
 [[package]]
 name = "novafile-text"
-version = "0.8.1"
+version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7c43ae99892130fa2f711ed87df96a8f66286c5d9af3fa052c5a367ab8a4a705"
+checksum = "ac107431854540d64ff012aac8856c2cd6e003292ea0284d3ecd7e7398561c6c"
 dependencies = [
  "base64 0.23.1",
  "novafile-value",
@@ -1451,9 +1451,9 @@ dependencies = [
 
 [[package]]
 name = "novafile-value"
-version = "0.8.1"
+version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f5aede9fd6c8e4b299586b9c9dfcfe76b6a5e99898168dd575d1cbb6ef50d9cb"
+checksum = "4735d2c1c164aedcd53b316788f936c1ec6716570de48719a6cb3b80383cd590"
 dependencies = [
  "num-bigint",
  "serde",
@@ -2042,9 +2042,9 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rmcp"
-version = "3.13.0"
+version = "3.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3649431065fbd379791432dfdf5568c27223f07b1ee12f3f911242c8766f2fe7"
+checksum = "e0bd0df65c02a8f9ea22a93879a9dffb1636f1ec5fb248b932067c1f2d7e7e50"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
